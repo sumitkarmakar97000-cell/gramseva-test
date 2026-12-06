@@ -2,6 +2,7 @@
 import 'dart:html' as html;
 import 'dart:typed_data';
 import 'file_saver_stub.dart';
+export 'file_saver_stub.dart' show SavedFileResult;
 
 Future<Uint8List?> readFileBytesFromPath(String? path) async {
   return null;

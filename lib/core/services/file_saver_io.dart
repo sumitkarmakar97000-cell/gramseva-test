@@ -4,6 +4,7 @@ import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'file_saver_stub.dart';
+export 'file_saver_stub.dart' show SavedFileResult;
 
 Future<Uint8List?> readFileBytesFromPath(String? path) async {
   if (path == null || path.isEmpty) return null;
