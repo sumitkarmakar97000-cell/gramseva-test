@@ -1,0 +1,39 @@
+workflows:
+  android-apk-workflow:
+    name: Build Android APK
+    max_build_duration: 60
+    environment:
+      flutter: stable
+    scripts:
+      - name: Configure Android Project
+        script: |
+          flutter create . --platforms=android --org com.example --project-name job_card_selection_app
+          rm -rf test
+          cp google-services.json android/app/google-services.json
+          python3 -c '
+          import os, re
+          q = chr(34)
+          for path in ["android/settings.gradle.kts", "android/settings.gradle"]:
+              if os.path.exists(path):
+                  txt = open(path).read()
+                  if "com.google.gms.google-services" not in txt:
+                      txt = re.sub(r"(id[\(\s]+[\"\x27]com\.android\.application[\"\x27]\)?[^\n]*apply false)", r"\1\n    id(" + q + "com.google.gms.google-services" + q + ") version " + q + "4.4.2" + q + " apply false", txt)
+                      open(path, "w").write(txt)
+          for path in ["android/app/build.gradle.kts", "android/app/build.gradle"]:
+              if os.path.exists(path):
+                  txt = open(path).read()
+                  if "com.google.gms.google-services" not in txt:
+                      txt = re.sub(r"(id[\(\s]+[\"\x27]com\.android\.application[\"\x27]\)?)", r"\1\n    id(" + q + "com.google.gms.google-services" + q + ")", txt)
+                      open(path, "w").write(txt)
+          '
+      - name: Get Flutter packages
+        script: |
+          flutter pub get
+      - name: Analyze Dart code
+        script: |
+          flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Build release APK
+        script: |
+          flutter build apk --release
+    artifacts:
+      - build/app/outputs/flutter-apk/*.apk

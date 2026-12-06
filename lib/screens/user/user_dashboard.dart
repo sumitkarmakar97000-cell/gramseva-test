@@ -1,0 +1,862 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/material.dart';
+import '../../core/models/job_card_model.dart';
+import '../../core/models/panchayat_model.dart';
+import '../../core/models/selection_model.dart';
+import '../../core/models/user_model.dart';
+import '../../core/services/auth_service.dart';
+import '../../core/services/firestore_service.dart';
+import '../auth/subscription_blocked_screen.dart';
+import '../home/home_screen.dart';
+import 'excel_export_screen.dart';
+
+enum FilterMode { all, selected, pending }
+
+class UserDashboard extends StatefulWidget {
+  final UserModel currentUser;
+  final PanchayatModel panchayat;
+
+  const UserDashboard({
+    super.key,
+    required this.currentUser,
+    required this.panchayat,
+  });
+
+  @override
+  State<UserDashboard> createState() => _UserDashboardState();
+}
+
+class _UserDashboardState extends State<UserDashboard> {
+  final FirestoreService _firestoreService = FirestoreService();
+  final AuthService _authService = AuthService();
+  final TextEditingController _searchController = TextEditingController();
+
+  List<JobCardModel> _allCards = [];
+  final Set<String> _selectedKeys = {};
+  bool _loadingInitial = true;
+  bool _submitting = false;
+  bool _showJobCards = false;
+  String _searchQuery = '';
+  FilterMode _filterMode = FilterMode.all;
+
+  String _uniqueKey(String cardNo, String name) =>
+      '${cardNo.trim()}||${name.trim()}';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadInitialData();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadInitialData() async {
+    try {
+      final gpId = widget.panchayat.id;
+      final loadedCards = await _firestoreService.fetchJobCards(gpId);
+      loadedCards.sort((a, b) {
+        final c = a.jobCardNumber.compareTo(b.jobCardNumber);
+        return c != 0 ? c : a.name.compareTo(b.name);
+      });
+
+      final existingSelections = await _firestoreService.fetchUserSelections(
+        gpId,
+        widget.currentUser.uid,
+      );
+
+      final loadedKeys = <String>{
+        for (final sel in existingSelections)
+          _uniqueKey(sel.jobCardNumber, sel.name),
+      };
+
+      if (mounted) {
+        setState(() {
+          _allCards = loadedCards;
+          _selectedKeys
+            ..clear()
+            ..addAll(loadedKeys);
+          _loadingInitial = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _loadingInitial = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: Colors.red,
+            content: Text('Data load error: $e'),
+          ),
+        );
+      }
+    }
+  }
+
+  void _toggleItem(JobCardModel card) {
+    final key = _uniqueKey(card.jobCardNumber, card.name);
+    setState(() {
+      if (_selectedKeys.contains(key)) {
+        _selectedKeys.remove(key);
+      } else {
+        _selectedKeys.add(key);
+      }
+    });
+  }
+
+  void _showChangePasswordDialog() {
+    final oldPassCtrl = TextEditingController();
+    final newPassCtrl = TextEditingController();
+    bool isUpdating = false;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Password পরিবর্তন করুন'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: oldPassCtrl,
+                obscureText: true,
+                decoration:
+                    const InputDecoration(labelText: 'বর্তমান Password'),
+              ),
+              TextField(
+                controller: newPassCtrl,
+                obscureText: true,
+                decoration: const InputDecoration(
+                    labelText: 'নতুন Password (কমপক্ষে ৬ অক্ষর)'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('বাতিল'),
+            ),
+            ElevatedButton(
+              onPressed: isUpdating
+                  ? null
+                  : () async {
+                      if (newPassCtrl.text.trim().length < 6) return;
+                      setDialogState(() => isUpdating = true);
+                      try {
+                        await _authService.changePassword(
+                          oldPassCtrl.text,
+                          newPassCtrl.text,
+                        );
+                        if (!ctx.mounted) return;
+                        Navigator.pop(ctx);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                              content: Text('Password সফলভাবে পরিবর্তন হয়েছে!')),
+                        );
+                      } catch (e) {
+                        setDialogState(() => isUpdating = false);
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('Error: $e')),
+                        );
+                      }
+                    },
+              child: const Text('আপডেট'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showSchemeNotice() {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Scheme Application',
+            style: TextStyle(fontWeight: FontWeight.bold)),
+        content:
+            const Text('সরকারি প্রকল্পের আবেদন পরিষেবা শীঘ্রই চালু হবে।'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('ঠিক আছে'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _logout() async {
+    await _authService.logout();
+    if (!mounted) return;
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(builder: (_) => const HomeScreen()),
+      (_) => false,
+    );
+  }
+
+  List<SelectionModel> _buildCurrentSelections(List<JobCardModel> cards) {
+    return cards
+        .map((c) => SelectionModel(
+              id: '${widget.currentUser.uid}_${_firestoreService.normalizeDocId(c.jobCardNumber, c.name)}',
+              uid: widget.currentUser.uid,
+              userId: widget.currentUser.userId,
+              userName: widget.currentUser.userName,
+              panchayatId: widget.panchayat.id,
+              jobCardNumber: c.jobCardNumber,
+              name: c.name,
+              isSubmitted: true,
+            ))
+        .toList();
+  }
+
+  Widget _buildServiceCard({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+  }) {
+    const saffronPrimary = Color(0xFFE65100);
+    const saffronDark = Color(0xFFBF360C);
+    const buttonDark = Color(0xFF9A2B06);
+
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: onTap,
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(vertical: 30, horizontal: 22),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [saffronDark, saffronPrimary],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(20),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.deepOrange.withValues(alpha: 0.28),
+                blurRadius: 14,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.18),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, color: Colors.white, size: 38),
+              ),
+              const SizedBox(height: 18),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                subtitle,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white70,
+                  fontSize: 13.5,
+                ),
+              ),
+              const SizedBox(height: 22),
+              Container(
+                width: double.infinity,
+                padding:
+                    const EdgeInsets.symmetric(vertical: 13, horizontal: 16),
+                decoration: BoxDecoration(
+                  color: buttonDark,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        'আবেদন করতে এগিয়ে যান / Proceed to Apply',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: 8),
+                    Icon(Icons.arrow_forward, color: Colors.white, size: 18),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const saffronPrimary = Color(0xFFE65100);
+    const saffronDark = Color(0xFFBF360C);
+    const creamBg = Color(0xFFFDF6F0);
+
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance
+          .collection('users')
+          .doc(widget.currentUser.uid)
+          .snapshots(),
+      builder: (context, userSnap) {
+        if (userSnap.hasData &&
+            userSnap.data!.exists &&
+            userSnap.data!.data() != null) {
+          final liveUser =
+              UserModel.fromMap(userSnap.data!.data()!, userSnap.data!.id);
+          if (!liveUser.isActive) {
+            WidgetsBinding.instance.addPostFrameCallback((_) => _logout());
+          }
+        }
+
+        return StreamBuilder<PanchayatModel?>(
+          stream: _firestoreService.watchPanchayat(widget.panchayat.id),
+          builder: (context, gpSnap) {
+            final livePanchayat = gpSnap.data ?? widget.panchayat;
+            if (gpSnap.hasData &&
+                (gpSnap.data == null || !gpSnap.data!.isSubscriptionValid)) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (!context.mounted) return;
+                Navigator.pushReplacement(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => SubscriptionBlockedScreen(
+                      user: widget.currentUser,
+                      panchayat: gpSnap.data,
+                    ),
+                  ),
+                );
+              });
+            }
+
+            if (_loadingInitial) {
+              return Scaffold(
+                backgroundColor: creamBg,
+                appBar: AppBar(
+                  backgroundColor: saffronPrimary,
+                  foregroundColor: Colors.white,
+                  title: Text(livePanchayat.name),
+                ),
+                body: const Center(child: CircularProgressIndicator()),
+              );
+            }
+
+            if (!_showJobCards) {
+              return Scaffold(
+                backgroundColor: creamBg,
+                appBar: AppBar(
+                  backgroundColor: saffronPrimary,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  automaticallyImplyLeading: false,
+                  title: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Icon(Icons.volunteer_activism,
+                            color: Colors.white, size: 22),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          livePanchayat.name,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 18, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ],
+                  ),
+                  actions: [
+                    IconButton(
+                      icon: const Icon(Icons.key),
+                      tooltip: 'Change Password',
+                      onPressed: _showChangePasswordDialog,
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.logout),
+                      tooltip: 'Logout',
+                      onPressed: _logout,
+                    ),
+                  ],
+                ),
+                body: Column(
+                  children: [
+                    Expanded(
+                      child: Center(
+                        child: SingleChildScrollView(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 24, vertical: 28),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 920),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.all(14),
+                                      decoration: BoxDecoration(
+                                        color: Colors.orange.shade100,
+                                        borderRadius: BorderRadius.circular(18),
+                                        border: Border.all(
+                                            color: Colors.orange.shade300),
+                                      ),
+                                      child: const Icon(
+                                        Icons.agriculture,
+                                        color: saffronDark,
+                                        size: 36,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 16),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            'স্বাগতম, ${widget.currentUser.userName}',
+                                            style: const TextStyle(
+                                              fontSize: 22,
+                                              fontWeight: FontWeight.bold,
+                                              color: Color(0xFF8D2300),
+                                            ),
+                                          ),
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            '${livePanchayat.name} (${livePanchayat.code}) • User ID: ${widget.currentUser.userId}',
+                                            style: TextStyle(
+                                              fontSize: 13.5,
+                                              color: Colors.grey.shade700,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 28),
+                                LayoutBuilder(
+                                  builder: (context, constraints) {
+                                    final workCard = _buildServiceCard(
+                                      icon: Icons.work_outline,
+                                      title: 'Apply for Work under VB-G RAM-G',
+                                      subtitle:
+                                          'Job Card তালিকা দেখতে ও কাজের আবেদন করতে এখানে ক্লিক করুন',
+                                      onTap: () =>
+                                          setState(() => _showJobCards = true),
+                                    );
+                                    final schemeCard = _buildServiceCard(
+                                      icon: Icons.note_add_outlined,
+                                      title: 'Scheme Application',
+                                      subtitle:
+                                          'সরকারি প্রকল্পের জন্য আবেদন করতে এখানে ক্লিক করুন',
+                                      onTap: _showSchemeNotice,
+                                    );
+
+                                    if (constraints.maxWidth > 640) {
+                                      return Row(
+                                        children: [
+                                          Expanded(child: workCard),
+                                          const SizedBox(width: 20),
+                                          Expanded(child: schemeCard),
+                                        ],
+                                      );
+                                    }
+                                    return Column(
+                                      children: [
+                                        workCard,
+                                        const SizedBox(height: 16),
+                                        schemeCard,
+                                      ],
+                                    );
+                                  },
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                          vertical: 12, horizontal: 16),
+                      color: saffronPrimary,
+                      child: Text(
+                        '${livePanchayat.name} • Powered by GramSeva',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }
+
+            final filtered = _allCards.where((c) {
+              final isSel =
+                  _selectedKeys.contains(_uniqueKey(c.jobCardNumber, c.name));
+              if (_filterMode == FilterMode.selected && !isSel) return false;
+              if (_filterMode == FilterMode.pending && isSel) return false;
+              if (_searchQuery.isNotEmpty) {
+                final q = _searchQuery.toLowerCase();
+                return c.jobCardNumber.toLowerCase().contains(q) ||
+                    c.name.toLowerCase().contains(q);
+              }
+              return true;
+            }).toList();
+
+            final totalCount = _allCards.length;
+            final selectedCount = _selectedKeys.length;
+            final pendingCount = totalCount - selectedCount;
+
+            final selectedCardsList = _allCards
+                .where((c) =>
+                    _selectedKeys.contains(_uniqueKey(c.jobCardNumber, c.name)))
+                .toList();
+
+            return Scaffold(
+              appBar: AppBar(
+                backgroundColor: saffronPrimary,
+                foregroundColor: Colors.white,
+                leading: IconButton(
+                  icon: const Icon(Icons.arrow_back),
+                  tooltip: 'Back',
+                  onPressed: () => setState(() => _showJobCards = false),
+                ),
+                title: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      livePanchayat.name,
+                      style: const TextStyle(
+                          fontSize: 15, fontWeight: FontWeight.bold),
+                    ),
+                    Text(
+                      '${widget.currentUser.userName} (${widget.currentUser.userId})',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ],
+                ),
+                actions: [
+                  IconButton(
+                    icon: const Icon(Icons.refresh),
+                    tooltip: 'Refresh Data',
+                    onPressed: _loadInitialData,
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.logout),
+                    tooltip: 'Logout',
+                    onPressed: _logout,
+                  ),
+                ],
+              ),
+              body: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Row(
+                      children: [
+                        _MiniStatBox(
+                          label: 'Total Cards',
+                          count: totalCount,
+                          color: Colors.blue.shade800,
+                        ),
+                        const SizedBox(width: 8),
+                        _MiniStatBox(
+                          label: 'My Selected',
+                          count: selectedCount,
+                          color: Colors.green.shade700,
+                        ),
+                        const SizedBox(width: 8),
+                        _MiniStatBox(
+                          label: 'My Pending',
+                          count: pendingCount,
+                          color: Colors.orange.shade800,
+                        ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: TextField(
+                      controller: _searchController,
+                      decoration: InputDecoration(
+                        prefixIcon: const Icon(Icons.search),
+                        hintText:
+                            'Job Card Number অথবা নাম (বাংলা/English) খুঁজুন...',
+                        border: const OutlineInputBorder(),
+                        suffixIcon: _searchQuery.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(Icons.clear),
+                                onPressed: () {
+                                  _searchController.clear();
+                                  setState(() => _searchQuery = '');
+                                },
+                              )
+                            : null,
+                      ),
+                      onChanged: (v) =>
+                          setState(() => _searchQuery = v.trim().toLowerCase()),
+                    ),
+                  ),
+                  Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    child: Wrap(
+                      spacing: 8,
+                      children: [
+                        ChoiceChip(
+                          label: Text('সবগুলো ($totalCount)'),
+                          selected: _filterMode == FilterMode.all,
+                          onSelected: (_) =>
+                              setState(() => _filterMode = FilterMode.all),
+                        ),
+                        ChoiceChip(
+                          label: Text('Selected ($selectedCount)'),
+                          selected: _filterMode == FilterMode.selected,
+                          selectedColor: Colors.green.shade200,
+                          onSelected: (_) =>
+                              setState(() => _filterMode = FilterMode.selected),
+                        ),
+                        ChoiceChip(
+                          label: Text('Pending ($pendingCount)'),
+                          selected: _filterMode == FilterMode.pending,
+                          selectedColor: Colors.orange.shade200,
+                          onSelected: (_) =>
+                              setState(() => _filterMode = FilterMode.pending),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: filtered.isEmpty
+                        ? const Center(
+                            child: Text('কোনো জব কার্ড পাওয়া যায়নি।'),
+                          )
+                        : ListView.builder(
+                            itemCount: filtered.length,
+                            itemBuilder: (context, index) {
+                              final card = filtered[index];
+                              final keyStr =
+                                  _uniqueKey(card.jobCardNumber, card.name);
+                              final isSelected =
+                                  _selectedKeys.contains(keyStr);
+
+                              return Container(
+                                key: ValueKey(keyStr),
+                                decoration: BoxDecoration(
+                                  color: isSelected
+                                      ? Colors.green.shade50
+                                      : Colors.white,
+                                  border: Border(
+                                    bottom: BorderSide(
+                                        color: Colors.grey.shade300),
+                                  ),
+                                ),
+                                child: ListTile(
+                                  onTap: () => _toggleItem(card),
+                                  leading: Text('${index + 1}'),
+                                  title: Text(
+                                    card.jobCardNumber,
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.bold),
+                                  ),
+                                  subtitle: Text(card.name),
+                                  trailing: IgnorePointer(
+                                    child: Checkbox(
+                                      value: isSelected,
+                                      activeColor: Colors.green.shade700,
+                                      onChanged: (_) {},
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: const BoxDecoration(
+                      color: Colors.white,
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black12,
+                          blurRadius: 4,
+                          offset: Offset(0, -2),
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: SizedBox(
+                            height: 50,
+                            child: ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: saffronPrimary,
+                                foregroundColor: Colors.white,
+                              ),
+                              icon: const Icon(Icons.check_circle),
+                              label: Text(
+                                _submitting
+                                    ? 'SUBMITTING...'
+                                    : 'SUBMIT ($selectedCount)',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold),
+                              ),
+                              onPressed: (selectedCount == 0 || _submitting)
+                                  ? null
+                                  : () async {
+                                      setState(() => _submitting = true);
+                                      try {
+                                        await _firestoreService
+                                            .saveAndSubmitUserSelections(
+                                          user: widget.currentUser,
+                                          selectedCards: selectedCardsList,
+                                        );
+                                        if (!context.mounted) return;
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          SnackBar(
+                                            backgroundColor:
+                                                Colors.green.shade800,
+                                            content: Text(
+                                                '$selectedCount টি Job Card সফলভাবে Submit হয়েছে!'),
+                                          ),
+                                        );
+                                      } catch (e) {
+                                        if (!context.mounted) return;
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          SnackBar(
+                                            backgroundColor: Colors.red,
+                                            content: Text('Submit ব্যর্থ: $e'),
+                                          ),
+                                        );
+                                      } finally {
+                                        if (mounted) {
+                                          setState(() => _submitting = false);
+                                        }
+                                      }
+                                    },
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          flex: 2,
+                          child: SizedBox(
+                            height: 50,
+                            child: OutlinedButton.icon(
+                              icon: const Icon(Icons.download),
+                              label: const Text('EXCEL'),
+                              onPressed: selectedCount == 0
+                                  ? null
+                                  : () {
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) => ExcelExportScreen(
+                                            currentUser: widget.currentUser,
+                                            panchayat: livePanchayat,
+                                            selectedList:
+                                                _buildCurrentSelections(
+                                                    selectedCardsList),
+                                          ),
+                                        ),
+                                      );
+                                    },
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class _MiniStatBox extends StatelessWidget {
+  final String label;
+  final int count;
+  final Color color;
+
+  const _MiniStatBox({
+    required this.label,
+    required this.count,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: color.withValues(alpha: 0.35)),
+        ),
+        child: Column(
+          children: [
+            Text(
+              '$count',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                color: color,
+              ),
+            ),
+            Text(
+              label,
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

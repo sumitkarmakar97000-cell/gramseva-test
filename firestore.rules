@@ -1,0 +1,109 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function hasUserDoc() {
+      return isSignedIn() && exists(userPath(request.auth.uid));
+    }
+
+    function currentUserData() {
+      return get(userPath(request.auth.uid)).data;
+    }
+
+    function isActiveUser() {
+      return hasUserDoc() && currentUserData().isActive == true;
+    }
+
+    function isSuperAdmin() {
+      return isActiveUser() && currentUserData().role == 'super_admin';
+    }
+
+    function belongsToGp(gpId) {
+      return isActiveUser() && currentUserData().panchayatId == gpId;
+    }
+
+    function isGpAdmin(gpId) {
+      return belongsToGp(gpId) && currentUserData().role == 'admin';
+    }
+
+    function isGpSubscriptionActive(gpId) {
+      let gpPath = /databases/$(database)/documents/panchayats/$(gpId);
+      return exists(gpPath)
+        && get(gpPath).data.isActive == true
+        && get(gpPath).data.subscriptionStatus == 'active'
+        && (get(gpPath).data.expiryDate == null || get(gpPath).data.expiryDate > request.time);
+    }
+
+    // User profiles
+    match /users/{uid} {
+      allow read: if isSuperAdmin()
+        || (isSignedIn() && request.auth.uid == uid)
+        || (isActiveUser()
+            && currentUserData().role == 'admin'
+            && resource.data.panchayatId == currentUserData().panchayatId);
+
+      allow create: if isSuperAdmin()
+        || (isActiveUser()
+            && currentUserData().role == 'admin'
+            && isGpSubscriptionActive(currentUserData().panchayatId)
+            && request.resource.data.panchayatId == currentUserData().panchayatId
+            && request.resource.data.role == 'user');
+
+      allow update: if isSuperAdmin()
+        || (isActiveUser()
+            && currentUserData().role == 'admin'
+            && isGpSubscriptionActive(currentUserData().panchayatId)
+            && resource.data.panchayatId == currentUserData().panchayatId
+            && resource.data.role == 'user'
+            && request.resource.data.role == 'user'
+            && request.resource.data.panchayatId == resource.data.panchayatId)
+        || (isActiveUser()
+            && request.auth.uid == uid
+            && isGpSubscriptionActive(currentUserData().panchayatId)
+            && request.resource.data.role == resource.data.role
+            && request.resource.data.panchayatId == resource.data.panchayatId
+            && request.resource.data.isActive == resource.data.isActive);
+
+      allow delete: if isSuperAdmin();
+    }
+
+    // Tenant root: Panchayats
+    match /panchayats/{gpId} {
+      allow read: if isSuperAdmin() || belongsToGp(gpId);
+      allow write: if isSuperAdmin();
+
+      match /job_cards/{cardId} {
+        allow read: if isSuperAdmin()
+          || (belongsToGp(gpId) && isGpSubscriptionActive(gpId));
+        allow write: if isSuperAdmin()
+          || (isGpAdmin(gpId) && isGpSubscriptionActive(gpId));
+      }
+
+      match /selections/{selId} {
+        allow read: if isSuperAdmin()
+          || (isGpAdmin(gpId) && isGpSubscriptionActive(gpId))
+          || (belongsToGp(gpId)
+              && isGpSubscriptionActive(gpId)
+              && resource.data.uid == request.auth.uid);
+
+        allow create: if isSuperAdmin()
+          || (belongsToGp(gpId)
+              && isGpSubscriptionActive(gpId)
+              && request.resource.data.uid == request.auth.uid);
+
+        allow update, delete: if isSuperAdmin()
+          || (isGpAdmin(gpId) && isGpSubscriptionActive(gpId))
+          || (belongsToGp(gpId)
+              && isGpSubscriptionActive(gpId)
+              && resource.data.uid == request.auth.uid);
+      }
+    }
+  }
+}
