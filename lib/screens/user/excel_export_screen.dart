@@ -3,16 +3,19 @@ import '../../core/models/panchayat_model.dart';
 import '../../core/models/selection_model.dart';
 import '../../core/models/user_model.dart';
 import '../../core/services/excel_service.dart';
+import '../../core/services/pdf_service.dart';
 
 class ExcelExportScreen extends StatefulWidget {
   final UserModel currentUser;
   final PanchayatModel panchayat;
+  final String batchName;
   final List<SelectionModel> selectedList;
 
   const ExcelExportScreen({
     super.key,
     required this.currentUser,
     required this.panchayat,
+    required this.batchName,
     required this.selectedList,
   });
 
@@ -22,17 +25,30 @@ class ExcelExportScreen extends StatefulWidget {
 
 class _ExcelExportScreenState extends State<ExcelExportScreen> {
   final ExcelService _excelService = ExcelService();
+  final PdfService _pdfService = PdfService();
   bool _isGenerating = false;
   SavedFileResult? _savedResult;
 
-  Future<void> _exportNow() async {
+  Future<void> _exportNow({required bool asPdf}) async {
     setState(() => _isGenerating = true);
     try {
-      final res = await _excelService.generateSelectedExcel(
-        filePrefix: '${widget.panchayat.code}_${widget.currentUser.userId}',
-        selections: widget.selectedList,
-        panchayatName: widget.panchayat.name,
-      );
+      final res = asPdf
+          ? await _pdfService.generateWorkDemandPdf(
+              panchayat: widget.panchayat,
+              batchName: widget.batchName,
+              generatedBy:
+                  '${widget.currentUser.userName} (${widget.currentUser.userId})',
+              selections: widget.selectedList,
+              filePrefix:
+                  '${widget.panchayat.code}_${widget.currentUser.userId}',
+            )
+          : await _excelService.generateSelectedExcel(
+              filePrefix:
+                  '${widget.panchayat.code}_${widget.currentUser.userId}',
+              selections: widget.selectedList,
+              panchayatName: widget.panchayat.name,
+              batchName: widget.batchName,
+            );
 
       setState(() {
         _savedResult = res;
@@ -43,8 +59,8 @@ class _ExcelExportScreenState extends State<ExcelExportScreen> {
         SnackBar(
           content: Text(
             res.isWebDownload
-                ? 'Excel ফাইল ডাউনলোড হয়েছে: ${res.fileName}'
-                : 'Excel ফাইল সেভ হয়েছে:\n${res.path}',
+                ? '${asPdf ? "PDF" : "Excel"} ফাইল ডাউনলোড হয়েছে: ${res.fileName}'
+                : '${asPdf ? "PDF" : "Excel"} ফাইল সেভ হয়েছে:\n${res.path}',
           ),
           backgroundColor: Colors.green.shade700,
         ),
@@ -62,7 +78,7 @@ class _ExcelExportScreenState extends State<ExcelExportScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('My Selected Excel Export'),
+        title: const Text('Export Selected Report'),
         backgroundColor: Colors.green.shade800,
         foregroundColor: Colors.white,
       ),
@@ -87,6 +103,7 @@ class _ExcelExportScreenState extends State<ExcelExportScreen> {
                     ),
                     const SizedBox(height: 6),
                     Text('${widget.panchayat.name} (${widget.panchayat.code})'),
+                    Text('Batch: ${widget.batchName}'),
                     Text(
                         'User: ${widget.currentUser.userName} (${widget.currentUser.userId})'),
                   ],
@@ -111,7 +128,9 @@ class _ExcelExportScreenState extends State<ExcelExportScreen> {
                       leading: Text('${index + 1}'),
                       title: Text(item.jobCardNumber,
                           style: const TextStyle(fontWeight: FontWeight.bold)),
-                      subtitle: Text(item.name),
+                      subtitle: Text(item.sansad.isEmpty
+                          ? item.name
+                          : '${item.name} • ${item.sansad}'),
                     );
                   },
                 ),
@@ -126,7 +145,7 @@ class _ExcelExportScreenState extends State<ExcelExportScreen> {
                   Expanded(
                     child: OutlinedButton.icon(
                       icon: const Icon(Icons.open_in_new),
-                      label: const Text('OPEN EXCEL'),
+                      label: const Text('OPEN FILE'),
                       onPressed: () => openSavedFile(_savedResult!.path!),
                     ),
                   ),
@@ -142,20 +161,57 @@ class _ExcelExportScreenState extends State<ExcelExportScreen> {
               ),
               const SizedBox(height: 10),
             ],
-            SizedBox(
-              height: 52,
-              child: ElevatedButton.icon(
-                icon: const Icon(Icons.file_download),
-                label: _isGenerating
-                    ? const CircularProgressIndicator(color: Colors.white)
-                    : const Text('GENERATE & DOWNLOAD .XLSX',
-                        style: TextStyle(fontWeight: FontWeight.bold)),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.green.shade700,
-                  foregroundColor: Colors.white,
+            Row(
+              children: [
+                Expanded(
+                  child: SizedBox(
+                    height: 52,
+                    child: ElevatedButton.icon(
+                      icon: const Icon(Icons.table_view),
+                      label: _isGenerating
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(
+                                  color: Colors.white, strokeWidth: 2),
+                            )
+                          : const Text('DOWNLOAD .XLSX',
+                              style: TextStyle(fontWeight: FontWeight.bold)),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.green.shade700,
+                        foregroundColor: Colors.white,
+                      ),
+                      onPressed: _isGenerating
+                          ? null
+                          : () => _exportNow(asPdf: false),
+                    ),
+                  ),
                 ),
-                onPressed: _isGenerating ? null : _exportNow,
-              ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: SizedBox(
+                    height: 52,
+                    child: ElevatedButton.icon(
+                      icon: const Icon(Icons.picture_as_pdf),
+                      label: _isGenerating
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(
+                                  color: Colors.white, strokeWidth: 2),
+                            )
+                          : const Text('OFFICIAL PDF',
+                              style: TextStyle(fontWeight: FontWeight.bold)),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFE65100),
+                        foregroundColor: Colors.white,
+                      ),
+                      onPressed:
+                          _isGenerating ? null : () => _exportNow(asPdf: true),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
         ),

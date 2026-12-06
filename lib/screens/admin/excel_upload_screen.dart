@@ -1,11 +1,18 @@
 import 'package:flutter/material.dart';
 import '../../core/models/panchayat_model.dart';
+import '../../core/models/user_model.dart';
 import '../../core/services/excel_service.dart';
 import '../../core/services/firestore_service.dart';
 
 class ExcelUploadScreen extends StatefulWidget {
   final PanchayatModel panchayat;
-  const ExcelUploadScreen({super.key, required this.panchayat});
+  final UserModel adminUser;
+
+  const ExcelUploadScreen({
+    super.key,
+    required this.panchayat,
+    required this.adminUser,
+  });
 
   @override
   State<ExcelUploadScreen> createState() => _ExcelUploadScreenState();
@@ -52,6 +59,7 @@ class _ExcelUploadScreenState extends State<ExcelUploadScreen> {
         widget.panchayat.id,
         _parsedData,
         (prog) => setState(() => _progress = prog),
+        actor: widget.adminUser,
       );
 
       setState(() {
@@ -102,6 +110,8 @@ class _ExcelUploadScreenState extends State<ExcelUploadScreen> {
                   const Text('• Column A: Job Card Number'),
                   const Text('• Column B: Name (বাংলা বা ইংরেজি)'),
                   const Text(
+                      '• Column C (Optional): Sansad / Booth / Village'),
+                  const Text(
                       '• পুরনো ডাটা মুছবে না এবং Duplicate Entry অটোমেটিক বাদ যাবে।'),
                 ],
               ),
@@ -143,11 +153,16 @@ class _ExcelUploadScreenState extends State<ExcelUploadScreen> {
                   itemCount: _parsedData.length > 50 ? 50 : _parsedData.length,
                   itemBuilder: (context, index) {
                     final item = _parsedData[index];
+                    final sansad = item['sansad'] ?? '';
                     return ListTile(
                       dense: true,
                       leading: Text('${index + 1}'),
                       title: Text(item['jobCardNumber'] ?? ''),
-                      subtitle: Text(item['name'] ?? ''),
+                      subtitle: Text(
+                        sansad.isEmpty
+                            ? (item['name'] ?? '')
+                            : '${item['name'] ?? ''} • $sansad',
+                      ),
                     );
                   },
                 ),

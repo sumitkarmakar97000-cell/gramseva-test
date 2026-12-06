@@ -16,9 +16,10 @@ Future<Uint8List?> readFileBytesFromPath(String? path) async {
   return null;
 }
 
-Future<SavedFileResult> saveExcelBytes({
+Future<SavedFileResult> saveFileBytes({
   required List<int> bytes,
   required String fileName,
+  String mimeType = 'application/octet-stream',
 }) async {
   throw UnsupportedError('Platform not supported for saving files');
 }

@@ -11,6 +11,9 @@ class PanchayatModel {
   final String subscriptionStatus; // 'active', 'expired', 'suspended'
   final bool isActive;
   final int maxUsers;
+  final int masterVersion;
+  final String activeBatchId;
+  final String activeBatchName;
   final DateTime? startDate;
   final DateTime? expiryDate;
   final DateTime? createdAt;
@@ -27,6 +30,9 @@ class PanchayatModel {
     this.subscriptionStatus = 'active',
     this.isActive = true,
     this.maxUsers = 10,
+    this.masterVersion = 1,
+    this.activeBatchId = '',
+    this.activeBatchName = '',
     this.startDate,
     this.expiryDate,
     this.createdAt,
@@ -48,6 +54,12 @@ class PanchayatModel {
     return diff < 0 ? 0 : diff;
   }
 
+  String get effectiveBatchId =>
+      activeBatchId.isEmpty ? 'default' : activeBatchId;
+
+  String get effectiveBatchName =>
+      activeBatchName.isEmpty ? 'General Demand Batch' : activeBatchName;
+
   factory PanchayatModel.fromMap(Map<String, dynamic> map, String docId) {
     return PanchayatModel(
       id: docId,
@@ -62,6 +74,11 @@ class PanchayatModel {
       maxUsers: (map['maxUsers'] ?? 10) is int
           ? map['maxUsers'] as int
           : int.tryParse(map['maxUsers']?.toString() ?? '10') ?? 10,
+      masterVersion: (map['masterVersion'] ?? 1) is int
+          ? map['masterVersion'] as int
+          : int.tryParse(map['masterVersion']?.toString() ?? '1') ?? 1,
+      activeBatchId: (map['activeBatchId'] ?? '').toString(),
+      activeBatchName: (map['activeBatchName'] ?? '').toString(),
       startDate: (map['startDate'] as Timestamp?)?.toDate(),
       expiryDate: (map['expiryDate'] as Timestamp?)?.toDate(),
       createdAt: (map['createdAt'] as Timestamp?)?.toDate(),
@@ -80,6 +97,9 @@ class PanchayatModel {
       'subscriptionStatus': subscriptionStatus,
       'isActive': isActive,
       'maxUsers': maxUsers,
+      'masterVersion': masterVersion,
+      'activeBatchId': activeBatchId,
+      'activeBatchName': activeBatchName,
       'startDate': startDate != null
           ? Timestamp.fromDate(startDate!)
           : FieldValue.serverTimestamp(),

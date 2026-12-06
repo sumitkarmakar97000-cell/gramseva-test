@@ -77,7 +77,12 @@ service cloud.firestore {
     // Tenant root: Panchayats
     match /panchayats/{gpId} {
       allow read: if isSuperAdmin() || belongsToGp(gpId);
-      allow write: if isSuperAdmin();
+      allow create, delete: if isSuperAdmin();
+      allow update: if isSuperAdmin()
+        || (isGpAdmin(gpId)
+            && isGpSubscriptionActive(gpId)
+            && request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['masterVersion', 'activeBatchId', 'activeBatchName', 'updatedAt']));
 
       match /job_cards/{cardId} {
         allow read: if isSuperAdmin()
@@ -88,10 +93,7 @@ service cloud.firestore {
 
       match /selections/{selId} {
         allow read: if isSuperAdmin()
-          || (isGpAdmin(gpId) && isGpSubscriptionActive(gpId))
-          || (belongsToGp(gpId)
-              && isGpSubscriptionActive(gpId)
-              && resource.data.uid == request.auth.uid);
+          || (belongsToGp(gpId) && isGpSubscriptionActive(gpId));
 
         allow create: if isSuperAdmin()
           || (belongsToGp(gpId)
@@ -103,6 +105,44 @@ service cloud.firestore {
           || (belongsToGp(gpId)
               && isGpSubscriptionActive(gpId)
               && resource.data.uid == request.auth.uid);
+      }
+
+      match /demand_batches/{batchId} {
+        allow read: if isSuperAdmin()
+          || (belongsToGp(gpId) && isGpSubscriptionActive(gpId));
+        allow write: if isSuperAdmin()
+          || (isGpAdmin(gpId) && isGpSubscriptionActive(gpId));
+      }
+
+      match /schemes/{schemeId} {
+        allow read: if isSuperAdmin()
+          || (belongsToGp(gpId) && isGpSubscriptionActive(gpId));
+        allow write: if isSuperAdmin()
+          || (isGpAdmin(gpId) && isGpSubscriptionActive(gpId));
+      }
+
+      match /scheme_applications/{appId} {
+        allow read: if isSuperAdmin()
+          || (isGpAdmin(gpId) && isGpSubscriptionActive(gpId))
+          || (belongsToGp(gpId)
+              && isGpSubscriptionActive(gpId)
+              && resource.data.submittedByUid == request.auth.uid);
+
+        allow create: if isSuperAdmin()
+          || (belongsToGp(gpId)
+              && isGpSubscriptionActive(gpId)
+              && request.resource.data.submittedByUid == request.auth.uid);
+
+        allow update, delete: if isSuperAdmin()
+          || (isGpAdmin(gpId) && isGpSubscriptionActive(gpId));
+      }
+
+      match /activity_logs/{logId} {
+        allow read: if isSuperAdmin()
+          || (isGpAdmin(gpId) && isGpSubscriptionActive(gpId));
+        allow create: if isSuperAdmin()
+          || (belongsToGp(gpId) && isGpSubscriptionActive(gpId));
+        allow update, delete: if isSuperAdmin();
       }
     }
   }

@@ -9,6 +9,7 @@ import '../../core/services/firestore_service.dart';
 import '../auth/subscription_blocked_screen.dart';
 import '../home/home_screen.dart';
 import 'excel_export_screen.dart';
+import 'user_scheme_screen.dart';
 
 enum FilterMode { all, selected, pending }
 
@@ -33,11 +34,16 @@ class _UserDashboardState extends State<UserDashboard> {
 
   List<JobCardModel> _allCards = [];
   final Set<String> _selectedKeys = {};
+  final Map<String, List<String>> _claimedByOthers = {};
+
   bool _loadingInitial = true;
   bool _submitting = false;
   bool _showJobCards = false;
   String _searchQuery = '';
+  String _selectedSansad = 'All';
   FilterMode _filterMode = FilterMode.all;
+  String? _loadedBatchId;
+  int? _loadedMasterVersion;
 
   String _uniqueKey(String cardNo, String name) =>
       '${cardNo.trim()}||${name.trim()}';
@@ -45,7 +51,7 @@ class _UserDashboardState extends State<UserDashboard> {
   @override
   void initState() {
     super.initState();
-    _loadInitialData();
+    _loadInitialData(widget.panchayat);
   }
 
   @override
@@ -54,24 +60,35 @@ class _UserDashboardState extends State<UserDashboard> {
     super.dispose();
   }
 
-  Future<void> _loadInitialData() async {
+  Future<void> _loadInitialData(PanchayatModel gp,
+      {bool forceRefresh = false}) async {
     try {
-      final gpId = widget.panchayat.id;
-      final loadedCards = await _firestoreService.fetchJobCards(gpId);
+      final batchId = gp.effectiveBatchId;
+      final loadedCards = await _firestoreService.fetchJobCardsCached(
+        gp,
+        forceRefresh: forceRefresh,
+      );
       loadedCards.sort((a, b) {
         final c = a.jobCardNumber.compareTo(b.jobCardNumber);
         return c != 0 ? c : a.name.compareTo(b.name);
       });
 
-      final existingSelections = await _firestoreService.fetchUserSelections(
-        gpId,
-        widget.currentUser.uid,
+      final batchSelections = await _firestoreService.fetchBatchSelections(
+        gp.id,
+        batchId,
       );
 
-      final loadedKeys = <String>{
-        for (final sel in existingSelections)
-          _uniqueKey(sel.jobCardNumber, sel.name),
-      };
+      final loadedKeys = <String>{};
+      final othersMap = <String, Set<String>>{};
+
+      for (final sel in batchSelections) {
+        final k = _uniqueKey(sel.jobCardNumber, sel.name);
+        if (sel.uid == widget.currentUser.uid) {
+          loadedKeys.add(k);
+        } else {
+          othersMap.putIfAbsent(k, () => <String>{}).add(sel.userId);
+        }
+      }
 
       if (mounted) {
         setState(() {
@@ -79,6 +96,13 @@ class _UserDashboardState extends State<UserDashboard> {
           _selectedKeys
             ..clear()
             ..addAll(loadedKeys);
+          _claimedByOthers
+            ..clear()
+            ..addEntries(
+              othersMap.entries.map((e) => MapEntry(e.key, e.value.toList())),
+            );
+          _loadedBatchId = batchId;
+          _loadedMasterVersion = gp.masterVersion;
           _loadingInitial = false;
         });
       }
@@ -95,10 +119,36 @@ class _UserDashboardState extends State<UserDashboard> {
     }
   }
 
-  void _toggleItem(JobCardModel card) {
+  Future<void> _toggleItem(JobCardModel card) async {
     final key = _uniqueKey(card.jobCardNumber, card.name);
+    final isCurrentlySelected = _selectedKeys.contains(key);
+
+    if (!isCurrentlySelected && _claimedByOthers.containsKey(key)) {
+      final otherUsers = _claimedByOthers[key]!.join(', ');
+      final proceed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Duplicate Selection সতর্কতা'),
+          content: Text(
+            '${card.jobCardNumber} (${card.name}) ইতিমধ্যে এই Batch-এ ($otherUsers) দ্বারা নির্বাচিত হয়েছে।\n\nতবুও কি আপনি সিলেক্ট করতে চান?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('না, বাতিল করুন'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('হ্যাঁ, সিলেক্ট করুন'),
+            ),
+          ],
+        ),
+      );
+      if (proceed != true) return;
+    }
+
     setState(() {
-      if (_selectedKeys.contains(key)) {
+      if (isCurrentlySelected) {
         _selectedKeys.remove(key);
       } else {
         _selectedKeys.add(key);
@@ -157,7 +207,7 @@ class _UserDashboardState extends State<UserDashboard> {
                         );
                       } catch (e) {
                         setDialogState(() => isUpdating = false);
-                        if (!context.mounted) return;
+                        if (!mounted) return;
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(content: Text('Error: $e')),
                         );
@@ -167,24 +217,6 @@ class _UserDashboardState extends State<UserDashboard> {
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  void _showSchemeNotice() {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Scheme Application',
-            style: TextStyle(fontWeight: FontWeight.bold)),
-        content:
-            const Text('সরকারি প্রকল্পের আবেদন পরিষেবা শীঘ্রই চালু হবে।'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('ঠিক আছে'),
-          ),
-        ],
       ),
     );
   }
@@ -199,16 +231,22 @@ class _UserDashboardState extends State<UserDashboard> {
     );
   }
 
-  List<SelectionModel> _buildCurrentSelections(List<JobCardModel> cards) {
+  List<SelectionModel> _buildCurrentSelections(
+    List<JobCardModel> cards,
+    PanchayatModel gp,
+  ) {
     return cards
         .map((c) => SelectionModel(
-              id: '${widget.currentUser.uid}_${_firestoreService.normalizeDocId(c.jobCardNumber, c.name)}',
+              id: '${gp.effectiveBatchId}_${widget.currentUser.uid}_${_firestoreService.normalizeDocId(c.jobCardNumber, c.name)}',
               uid: widget.currentUser.uid,
               userId: widget.currentUser.userId,
               userName: widget.currentUser.userName,
-              panchayatId: widget.panchayat.id,
+              panchayatId: gp.id,
+              batchId: gp.effectiveBatchId,
+              batchName: gp.effectiveBatchName,
               jobCardNumber: c.jobCardNumber,
               name: c.name,
+              sansad: c.sansad,
               isSubmitted: true,
             ))
         .toList();
@@ -355,6 +393,15 @@ class _UserDashboardState extends State<UserDashboard> {
               });
             }
 
+            if ((_loadedBatchId != null &&
+                    _loadedBatchId != livePanchayat.effectiveBatchId) ||
+                (_loadedMasterVersion != null &&
+                    _loadedMasterVersion != livePanchayat.masterVersion)) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                _loadInitialData(livePanchayat);
+              });
+            }
+
             if (_loadingInitial) {
               return Scaffold(
                 backgroundColor: creamBg,
@@ -460,6 +507,14 @@ class _UserDashboardState extends State<UserDashboard> {
                                               color: Colors.grey.shade700,
                                             ),
                                           ),
+                                          Text(
+                                            'Active Batch: ${livePanchayat.effectiveBatchName}',
+                                            style: const TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: saffronDark,
+                                            ),
+                                          ),
                                         ],
                                       ),
                                     ),
@@ -472,7 +527,7 @@ class _UserDashboardState extends State<UserDashboard> {
                                       icon: Icons.work_outline,
                                       title: 'Apply for Work under VB-G RAM-G',
                                       subtitle:
-                                          'Job Card তালিকা দেখতে ও কাজের আবেদন করতে এখানে ক্লিক করুন',
+                                          'Batch: ${livePanchayat.effectiveBatchName}\nJob Card তালিকা দেখতে ও কাজের আবেদন করতে ক্লিক করুন',
                                       onTap: () =>
                                           setState(() => _showJobCards = true),
                                     );
@@ -480,8 +535,16 @@ class _UserDashboardState extends State<UserDashboard> {
                                       icon: Icons.note_add_outlined,
                                       title: 'Scheme Application',
                                       subtitle:
-                                          'সরকারি প্রকল্পের জন্য আবেদন করতে এখানে ক্লিক করুন',
-                                      onTap: _showSchemeNotice,
+                                          'সরকারি প্রকল্পের আবেদন জমা দিতে ও স্ট্যাটাস দেখতে ক্লিক করুন',
+                                      onTap: () => Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) => UserSchemeScreen(
+                                            currentUser: widget.currentUser,
+                                            panchayat: livePanchayat,
+                                          ),
+                                        ),
+                                      ),
                                     );
 
                                     if (constraints.maxWidth > 640) {
@@ -528,7 +591,17 @@ class _UserDashboardState extends State<UserDashboard> {
               );
             }
 
+            final sansads = <String>{
+              'All',
+              for (final c in _allCards)
+                if (c.sansad.isNotEmpty) c.sansad,
+            }.toList()
+              ..sort();
+
             final filtered = _allCards.where((c) {
+              if (_selectedSansad != 'All' && c.sansad != _selectedSansad) {
+                return false;
+              }
               final isSel =
                   _selectedKeys.contains(_uniqueKey(c.jobCardNumber, c.name));
               if (_filterMode == FilterMode.selected && !isSel) return false;
@@ -536,7 +609,8 @@ class _UserDashboardState extends State<UserDashboard> {
               if (_searchQuery.isNotEmpty) {
                 final q = _searchQuery.toLowerCase();
                 return c.jobCardNumber.toLowerCase().contains(q) ||
-                    c.name.toLowerCase().contains(q);
+                    c.name.toLowerCase().contains(q) ||
+                    c.sansad.toLowerCase().contains(q);
               }
               return true;
             }).toList();
@@ -563,9 +637,9 @@ class _UserDashboardState extends State<UserDashboard> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      livePanchayat.name,
+                      '${livePanchayat.name} • ${livePanchayat.effectiveBatchName}',
                       style: const TextStyle(
-                          fontSize: 15, fontWeight: FontWeight.bold),
+                          fontSize: 14, fontWeight: FontWeight.bold),
                     ),
                     Text(
                       '${widget.currentUser.userName} (${widget.currentUser.userId})',
@@ -576,8 +650,9 @@ class _UserDashboardState extends State<UserDashboard> {
                 actions: [
                   IconButton(
                     icon: const Icon(Icons.refresh),
-                    tooltip: 'Refresh Data',
-                    onPressed: _loadInitialData,
+                    tooltip: 'Sync Fresh Data',
+                    onPressed: () =>
+                        _loadInitialData(livePanchayat, forceRefresh: true),
                   ),
                   IconButton(
                     icon: const Icon(Icons.logout),
@@ -619,7 +694,7 @@ class _UserDashboardState extends State<UserDashboard> {
                       decoration: InputDecoration(
                         prefixIcon: const Icon(Icons.search),
                         hintText:
-                            'Job Card Number অথবা নাম (বাংলা/English) খুঁজুন...',
+                            'Job Card Number, নাম বা Sansad খুঁজুন...',
                         border: const OutlineInputBorder(),
                         suffixIcon: _searchQuery.isNotEmpty
                             ? IconButton(
@@ -635,6 +710,28 @@ class _UserDashboardState extends State<UserDashboard> {
                           setState(() => _searchQuery = v.trim().toLowerCase()),
                     ),
                   ),
+                  if (sansads.length > 1)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                      child: DropdownButtonFormField<String>(
+                        initialValue: sansads.contains(_selectedSansad)
+                            ? _selectedSansad
+                            : 'All',
+                        decoration: const InputDecoration(
+                          labelText: 'Filter by Sansad / Booth',
+                          border: OutlineInputBorder(),
+                          contentPadding:
+                              EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        ),
+                        items: sansads
+                            .map((s) =>
+                                DropdownMenuItem(value: s, child: Text(s)))
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) setState(() => _selectedSansad = v);
+                        },
+                      ),
+                    ),
                   Padding(
                     padding:
                         const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -677,13 +774,16 @@ class _UserDashboardState extends State<UserDashboard> {
                                   _uniqueKey(card.jobCardNumber, card.name);
                               final isSelected =
                                   _selectedKeys.contains(keyStr);
+                              final claimedBy = _claimedByOthers[keyStr];
 
                               return Container(
                                 key: ValueKey(keyStr),
                                 decoration: BoxDecoration(
                                   color: isSelected
                                       ? Colors.green.shade50
-                                      : Colors.white,
+                                      : claimedBy != null
+                                          ? Colors.amber.shade50
+                                          : Colors.white,
                                   border: Border(
                                     bottom: BorderSide(
                                         color: Colors.grey.shade300),
@@ -697,7 +797,24 @@ class _UserDashboardState extends State<UserDashboard> {
                                     style: const TextStyle(
                                         fontWeight: FontWeight.bold),
                                   ),
-                                  subtitle: Text(card.name),
+                                  subtitle: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(card.sansad.isEmpty
+                                          ? card.name
+                                          : '${card.name} • ${card.sansad}'),
+                                      if (claimedBy != null)
+                                        Text(
+                                          'Already selected by: ${claimedBy.join(", ")}',
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: Colors.amber.shade900,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
                                   trailing: IgnorePointer(
                                     child: Checkbox(
                                       value: isSelected,
@@ -749,6 +866,10 @@ class _UserDashboardState extends State<UserDashboard> {
                                         await _firestoreService
                                             .saveAndSubmitUserSelections(
                                           user: widget.currentUser,
+                                          batchId:
+                                              livePanchayat.effectiveBatchId,
+                                          batchName:
+                                              livePanchayat.effectiveBatchName,
                                           selectedCards: selectedCardsList,
                                         );
                                         if (!context.mounted) return;
@@ -758,7 +879,7 @@ class _UserDashboardState extends State<UserDashboard> {
                                             backgroundColor:
                                                 Colors.green.shade800,
                                             content: Text(
-                                                '$selectedCount টি Job Card সফলভাবে Submit হয়েছে!'),
+                                                '$selectedCount টি Job Card "${livePanchayat.effectiveBatchName}"-এ Submit হয়েছে!'),
                                           ),
                                         );
                                       } catch (e) {
@@ -786,7 +907,7 @@ class _UserDashboardState extends State<UserDashboard> {
                             height: 50,
                             child: OutlinedButton.icon(
                               icon: const Icon(Icons.download),
-                              label: const Text('EXCEL'),
+                              label: const Text('EXPORT'),
                               onPressed: selectedCount == 0
                                   ? null
                                   : () {
@@ -796,9 +917,13 @@ class _UserDashboardState extends State<UserDashboard> {
                                           builder: (_) => ExcelExportScreen(
                                             currentUser: widget.currentUser,
                                             panchayat: livePanchayat,
+                                            batchName:
+                                                livePanchayat.effectiveBatchName,
                                             selectedList:
                                                 _buildCurrentSelections(
-                                                    selectedCardsList),
+                                              selectedCardsList,
+                                              livePanchayat,
+                                            ),
                                           ),
                                         ),
                                       );

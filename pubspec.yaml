@@ -1,7 +1,7 @@
 name: job_card_selection_app
-description: Job Card Selection & Excel Download Android App
+description: GramSeva - Multi-Panchayat Digital Services App
 publish_to: 'none'
-version: 1.0.0+1
+version: 2.0.0+2
 
 environment:
   sdk: '>=3.2.0 <4.0.0'
@@ -15,14 +15,16 @@ dependencies:
   firebase_auth: ^5.3.1
   cloud_firestore: ^5.4.4
 
-  # Excel (.xlsx) Read & Write
+  # Excel (.xlsx) & PDF Generation
   excel: ^4.0.6
+  pdf: ^3.11.1
   file_picker: ^8.1.2
   path_provider: ^2.1.4
   open_filex: ^4.5.0
   share_plus: ^10.0.2
 
-  # UI & Utilities
+  # Local Caching, UI & Utilities
+  shared_preferences: ^2.3.3
   intl: ^0.19.0
   cupertino_icons: ^1.0.8
 
@@ -33,3 +35,5 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/fonts/

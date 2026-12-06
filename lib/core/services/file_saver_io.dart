@@ -11,9 +11,10 @@ Future<Uint8List?> readFileBytesFromPath(String? path) async {
   return File(path).readAsBytes();
 }
 
-Future<SavedFileResult> saveExcelBytes({
+Future<SavedFileResult> saveFileBytes({
   required List<int> bytes,
   required String fileName,
+  String mimeType = 'application/octet-stream',
 }) async {
   Directory directory;
   if (Platform.isAndroid) {

@@ -8,11 +8,12 @@ Future<Uint8List?> readFileBytesFromPath(String? path) async {
   return null;
 }
 
-Future<SavedFileResult> saveExcelBytes({
+Future<SavedFileResult> saveFileBytes({
   required List<int> bytes,
   required String fileName,
+  String mimeType = 'application/octet-stream',
 }) async {
-  final blob = html.Blob([Uint8List.fromList(bytes)]);
+  final blob = html.Blob([Uint8List.fromList(bytes)], mimeType);
   final url = html.Url.createObjectUrlFromBlob(blob);
   final anchor = html.AnchorElement(href: url)
     ..setAttribute('download', fileName)

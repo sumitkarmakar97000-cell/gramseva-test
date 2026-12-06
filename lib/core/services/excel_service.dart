@@ -1,6 +1,7 @@
 import 'package:excel/excel.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:intl/intl.dart';
+import '../models/scheme_model.dart';
 import '../models/selection_model.dart';
 import 'file_saver_stub.dart'
     if (dart.library.html) 'file_saver_web.dart'
@@ -43,6 +44,8 @@ class ExcelService {
 
         final rawCard = row[0]?.value?.toString().trim() ?? '';
         final rawName = row[1]?.value?.toString().trim() ?? '';
+        final rawSansad =
+            row.length >= 3 ? (row[2]?.value?.toString().trim() ?? '') : '';
 
         if (rawCard.isEmpty || rawName.isEmpty) continue;
 
@@ -58,6 +61,7 @@ class ExcelService {
           uniqueRecords[key] = {
             'jobCardNumber': rawCard,
             'name': rawName,
+            'sansad': rawSansad,
           };
         }
       }
@@ -71,6 +75,7 @@ class ExcelService {
     required String filePrefix,
     required List<SelectionModel> selections,
     String? panchayatName,
+    String? batchName,
   }) async {
     final excel = Excel.createExcel();
     final Sheet sheet = excel['Selected_Job_Cards'];
@@ -89,6 +94,8 @@ class ExcelService {
       'User Name',
       'Job Card Number',
       'Name',
+      'Sansad / Booth',
+      'Batch',
       'Status',
       if (panchayatName != null && panchayatName.isNotEmpty) 'Gram Panchayat',
     ];
@@ -121,11 +128,17 @@ class ExcelService {
           .value = TextCellValue(item.name);
       sheet
           .cell(CellIndex.indexByColumnRow(columnIndex: 5, rowIndex: rowIdx))
+          .value = TextCellValue(item.sansad);
+      sheet
+          .cell(CellIndex.indexByColumnRow(columnIndex: 6, rowIndex: rowIdx))
+          .value = TextCellValue(batchName ?? item.batchName);
+      sheet
+          .cell(CellIndex.indexByColumnRow(columnIndex: 7, rowIndex: rowIdx))
           .value = TextCellValue(item.isSubmitted ? 'Submitted' : 'Selected');
 
       if (panchayatName != null && panchayatName.isNotEmpty) {
         sheet
-            .cell(CellIndex.indexByColumnRow(columnIndex: 6, rowIndex: rowIdx))
+            .cell(CellIndex.indexByColumnRow(columnIndex: 8, rowIndex: rowIdx))
             .value = TextCellValue(panchayatName);
       }
     }
@@ -140,6 +153,91 @@ class ExcelService {
       throw Exception('Excel ফাইল তৈরি করতে সমস্যা হয়েছে।');
     }
 
-    return saveExcelBytes(bytes: fileBytes, fileName: fileName);
+    return saveFileBytes(
+      bytes: fileBytes,
+      fileName: fileName,
+      mimeType:
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+  }
+
+  Future<SavedFileResult> generateSchemeApplicationsExcel({
+    required String filePrefix,
+    required List<SchemeApplicationModel> applications,
+    required String panchayatName,
+  }) async {
+    final excel = Excel.createExcel();
+    final Sheet sheet = excel['Scheme_Applications'];
+    excel.delete('Sheet1');
+
+    final headerStyle = CellStyle(
+      bold: true,
+      backgroundColorHex: ExcelColor.fromHexString('#1B8A5A'),
+      fontColorHex: ExcelColor.fromHexString('#FFFFFF'),
+      horizontalAlign: HorizontalAlign.Center,
+    );
+
+    final headers = [
+      'SL',
+      'Scheme',
+      'Applicant Name',
+      'Job Card Number',
+      'Phone',
+      'Sansad / Booth',
+      'Status',
+      'Remarks',
+      'Submitted By',
+      'Gram Panchayat',
+    ];
+
+    for (int i = 0; i < headers.length; i++) {
+      final cell = sheet
+          .cell(CellIndex.indexByColumnRow(columnIndex: i, rowIndex: 0));
+      cell.value = TextCellValue(headers[i]);
+      cell.cellStyle = headerStyle;
+    }
+
+    for (int i = 0; i < applications.length; i++) {
+      final item = applications[i];
+      final rowIdx = i + 1;
+      final values = [
+        item.schemeTitle,
+        item.applicantName,
+        item.jobCardNumber,
+        item.phone,
+        item.sansad,
+        item.status.toUpperCase(),
+        item.remarks,
+        '${item.submittedByName} (${item.submittedByUserId})',
+        panchayatName,
+      ];
+
+      sheet
+          .cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: rowIdx))
+          .value = IntCellValue(i + 1);
+      for (int c = 0; c < values.length; c++) {
+        sheet
+            .cell(CellIndex.indexByColumnRow(
+                columnIndex: c + 1, rowIndex: rowIdx))
+            .value = TextCellValue(values[c]);
+      }
+    }
+
+    final dateStr = DateFormat('yyyy-MM-dd').format(DateTime.now());
+    final cleanPrefix =
+        filePrefix.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    final fileName = '${cleanPrefix}_Schemes_$dateStr.xlsx';
+
+    final fileBytes = excel.save();
+    if (fileBytes == null) {
+      throw Exception('Excel ফাইল তৈরি করতে সমস্যা হয়েছে।');
+    }
+
+    return saveFileBytes(
+      bytes: fileBytes,
+      fileName: fileName,
+      mimeType:
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
   }
 }
