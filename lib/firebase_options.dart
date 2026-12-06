@@ -1,5 +1,6 @@
 import 'package:firebase_core/firebase_core.dart' show FirebaseOptions;
-import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb, TargetPlatform;
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, kIsWeb, TargetPlatform;
 
 class DefaultFirebaseOptions {
   static FirebaseOptions get currentPlatform {
@@ -15,18 +16,20 @@ class DefaultFirebaseOptions {
   }
 
   static const FirebaseOptions web = FirebaseOptions(
-    apiKey: 'AIzaSyCrEYJvN_I7dnMXrHuWYhEYFkY4z1bcLB0',
-    appId: '1:223162156713:android:8eaf77b8fa8318377f0bb8',
-    messagingSenderId: '223162156713',
-    projectId: 'jobcardapp-95884',
-    storageBucket: 'jobcardapp-95884.firebasestorage.app',
+    apiKey: 'AIzaSyBgUBOcZCCzQBoyqsKaSZAedaJr9865b3M',
+    appId: '1:848915406614:web:497c62f026e3fc3af4fa37',
+    messagingSenderId: '848915406614',
+    projectId: 'jobcardapp-95884-fd7f5',
+    authDomain: 'jobcardapp-95884-fd7f5.firebaseapp.com',
+    storageBucket: 'jobcardapp-95884-fd7f5.firebasestorage.app',
+    measurementId: 'G-18MVG97EC1',
   );
 
   static const FirebaseOptions android = FirebaseOptions(
-    apiKey: 'AIzaSyCrEYJvN_I7dnMXrHuWYhEYFkY4z1bcLB0',
-    appId: '1:223162156713:android:8eaf77b8fa8318377f0bb8',
-    messagingSenderId: '223162156713',
-    projectId: 'jobcardapp-95884',
-    storageBucket: 'jobcardapp-95884.firebasestorage.app',
+    apiKey: 'AIzaSyBgUBOcZCCzQBoyqsKaSZAedaJr9865b3M',
+    appId: '1:848915406614:web:497c62f026e3fc3af4fa37',
+    messagingSenderId: '848915406614',
+    projectId: 'jobcardapp-95884-fd7f5',
+    storageBucket: 'jobcardapp-95884-fd7f5.firebasestorage.app',
   );
 }
