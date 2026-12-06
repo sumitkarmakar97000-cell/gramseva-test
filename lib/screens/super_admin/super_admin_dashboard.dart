@@ -394,6 +394,18 @@ class _SuperAdminDashboardState extends State<SuperAdminDashboard> {
       body: StreamBuilder<List<PanchayatModel>>(
         stream: _firestoreService.watchAllPanchayats(),
         builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  'Error loading Panchayats: ${snapshot.error}',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.red),
+                ),
+              ),
+            );
+          }
           if (!snapshot.hasData) {
             return const Center(child: CircularProgressIndicator());
           }

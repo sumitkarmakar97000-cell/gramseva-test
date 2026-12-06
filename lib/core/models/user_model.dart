@@ -35,7 +35,7 @@ class UserModel {
       uid: docId,
       userId: (map['userId'] ?? '').toString(),
       userName: (map['userName'] ?? '').toString(),
-      role: (map['role'] ?? 'user').toString(),
+      role: (map['role'] ?? 'user').toString().trim().toLowerCase(),
       panchayatId: (map['panchayatId'] ?? '').toString(),
       panchayatCode: (map['panchayatCode'] ?? '').toString(),
       panchayatName: (map['panchayatName'] ?? '').toString(),
