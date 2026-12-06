@@ -1,0 +1,42 @@
+name: Build Web App
+on:
+  push:
+    branches: [ main ]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+      - name: Configure Web Scaffold & Build
+        run: |
+          flutter create . --platforms=web
+          rm -rf test
+          python3 << 'PYEOF'
+          import os, re, json
+
+          app_title = "GramSeva"
+          index_path = "web/index.html"
+          if os.path.exists(index_path):
+              html_txt = open(index_path).read()
+              html_txt = re.sub(r"<title>.*?</title>", f"<title>{app_title}</title>", html_txt, flags=re.S)
+              if '<meta name="apple-mobile-web-app-title"' not in html_txt:
+                  html_txt = html_txt.replace("</head>", f'  <meta name="apple-mobile-web-app-title" content="{app_title}">\n</head>')
+              open(index_path, "w").write(html_txt)
+
+          manifest_path = "web/manifest.json"
+          if os.path.exists(manifest_path):
+              mf = json.load(open(manifest_path))
+              mf["name"] = app_title
+              mf["short_name"] = app_title
+              json.dump(mf, open(manifest_path, "w"), indent=2)
+          PYEOF
+          flutter pub get
+          flutter analyze --no-fatal-infos --no-fatal-warnings
+          flutter build web --release --base-href "/${{ github.event.repository.name }}/" --no-wasm-dry-run
+      - uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./build/web
