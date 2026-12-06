@@ -39,8 +39,10 @@ class UserModel {
       panchayatId: (map['panchayatId'] ?? '').toString(),
       panchayatCode: (map['panchayatCode'] ?? '').toString(),
       panchayatName: (map['panchayatName'] ?? '').toString(),
-      isActive: map['isActive'] ?? true,
-      selectedCount: (map['selectedCount'] ?? 0).toInt(),
+      isActive: map['isActive'] != false,
+      selectedCount: map['selectedCount'] is num
+          ? (map['selectedCount'] as num).toInt()
+          : int.tryParse(map['selectedCount']?.toString() ?? '0') ?? 0,
       isSubmitted: map['isSubmitted'] ?? false,
       createdAt: (map['createdAt'] as Timestamp?)?.toDate(),
     );

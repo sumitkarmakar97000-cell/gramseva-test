@@ -60,6 +60,13 @@ class PanchayatModel {
   String get effectiveBatchName =>
       activeBatchName.isEmpty ? 'General Demand Batch' : activeBatchName;
 
+  static int _parseInt(dynamic value, int fallback) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    if (value == null) return fallback;
+    return int.tryParse(value.toString()) ?? fallback;
+  }
+
   factory PanchayatModel.fromMap(Map<String, dynamic> map, String docId) {
     return PanchayatModel(
       id: docId,
@@ -71,12 +78,8 @@ class PanchayatModel {
       planType: (map['planType'] ?? 'trial').toString(),
       subscriptionStatus: (map['subscriptionStatus'] ?? 'active').toString(),
       isActive: map['isActive'] ?? true,
-      maxUsers: (map['maxUsers'] ?? 10) is int
-          ? map['maxUsers'] as int
-          : int.tryParse(map['maxUsers']?.toString() ?? '10') ?? 10,
-      masterVersion: (map['masterVersion'] ?? 1) is int
-          ? map['masterVersion'] as int
-          : int.tryParse(map['masterVersion']?.toString() ?? '1') ?? 1,
+      maxUsers: _parseInt(map['maxUsers'], 10),
+      masterVersion: _parseInt(map['masterVersion'], 1),
       activeBatchId: (map['activeBatchId'] ?? '').toString(),
       activeBatchName: (map['activeBatchName'] ?? '').toString(),
       startDate: (map['startDate'] as Timestamp?)?.toDate(),
