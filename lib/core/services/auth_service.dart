@@ -128,9 +128,10 @@ class AuthService {
           .count()
           .get();
       final currentCount = existingUsersSnap.count ?? 0;
-      if (currentCount >= panchayat.maxUsers) {
+      final limit = panchayat.effectiveMaxUsers;
+      if (currentCount >= limit) {
         throw Exception(
-            'এই Panchayat-এর সর্বোচ্চ User সীমা (${panchayat.maxUsers}) পূর্ণ হয়েছে। Plan আপগ্রেড করুন।');
+            'এই Panchayat-এর সর্বোচ্চ User সীমা ($limit) পূর্ণ হয়েছে। Plan আপগ্রেড করুন।');
       }
     }
 

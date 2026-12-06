@@ -218,7 +218,7 @@ class _DemandBatchesScreenState extends State<DemandBatchesScreen> {
                                 batchName: liveGp.effectiveBatchName,
                                 asPdf: true,
                               ),
-                      child: const Text('PDF'),
+                      child: const Text('4A PDF'),
                     ),
                     TextButton(
                       onPressed: _exporting
@@ -340,7 +340,7 @@ class _DemandBatchesScreenState extends State<DemandBatchesScreen> {
                                     OutlinedButton.icon(
                                       icon: const Icon(Icons.picture_as_pdf,
                                           size: 16),
-                                      label: const Text('PDF Report'),
+                                      label: const Text('Form 4A PDF'),
                                       onPressed: _exporting
                                           ? null
                                           : () => _exportBatch(

@@ -29,7 +29,7 @@ class PanchayatModel {
     this.planType = 'trial',
     this.subscriptionStatus = 'active',
     this.isActive = true,
-    this.maxUsers = 10,
+    this.maxUsers = 30,
     this.masterVersion = 1,
     this.activeBatchId = '',
     this.activeBatchName = '',
@@ -60,6 +60,9 @@ class PanchayatModel {
   String get effectiveBatchName =>
       activeBatchName.isEmpty ? 'General Demand Batch' : activeBatchName;
 
+  int get effectiveMaxUsers =>
+      (planType != 'trial' && maxUsers < 30) ? 30 : maxUsers;
+
   static int _parseInt(dynamic value, int fallback) {
     if (value is int) return value;
     if (value is num) return value.toInt();
@@ -78,7 +81,7 @@ class PanchayatModel {
       planType: (map['planType'] ?? 'trial').toString(),
       subscriptionStatus: (map['subscriptionStatus'] ?? 'active').toString(),
       isActive: map['isActive'] ?? true,
-      maxUsers: _parseInt(map['maxUsers'], 10),
+      maxUsers: _parseInt(map['maxUsers'], 30),
       masterVersion: _parseInt(map['masterVersion'], 1),
       activeBatchId: (map['activeBatchId'] ?? '').toString(),
       activeBatchName: (map['activeBatchName'] ?? '').toString(),

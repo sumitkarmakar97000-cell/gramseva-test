@@ -5,10 +5,11 @@ import '../../core/models/panchayat_model.dart';
 import '../../core/models/selection_model.dart';
 import '../../core/models/user_model.dart';
 import '../../core/services/auth_service.dart';
+import '../../core/services/excel_service.dart' show openSavedFile;
 import '../../core/services/firestore_service.dart';
+import '../../core/services/pdf_service.dart';
 import '../auth/subscription_blocked_screen.dart';
 import '../home/home_screen.dart';
-import 'excel_export_screen.dart';
 import 'user_scheme_screen.dart';
 
 enum FilterMode { all, selected, pending }
@@ -30,6 +31,7 @@ class UserDashboard extends StatefulWidget {
 class _UserDashboardState extends State<UserDashboard> {
   final FirestoreService _firestoreService = FirestoreService();
   final AuthService _authService = AuthService();
+  final PdfService _pdfService = PdfService();
   final TextEditingController _searchController = TextEditingController();
 
   List<JobCardModel> _allCards = [];
@@ -214,6 +216,157 @@ class _UserDashboardState extends State<UserDashboard> {
                       }
                     },
               child: const Text('আপডেট'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showForm4APrompt(
+    PanchayatModel gp,
+    List<JobCardModel> selectedCardsList,
+  ) async {
+    final workNameCtrl = TextEditingController(text: gp.effectiveBatchName);
+    final locationCtrl = TextEditingController();
+    final startDateCtrl = TextEditingController();
+    final mobileCtrl = TextEditingController();
+    final addressCtrl = TextEditingController();
+    bool generating = false;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Form 4A জেনারেট করবেন?'),
+          content: SizedBox(
+            width: 440,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'আপনি কি নির্বাচিত ${selectedCardsList.length} জন শ্রমিকের Form 4A (PDF) ডাউনলোড করতে চান?',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'GP: ${gp.name} | Block: ${gp.block.isEmpty ? "-" : gp.block} | District: ${gp.district.isEmpty ? "-" : gp.district}',
+                    style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: workNameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'কাজের বিবরণ/প্রস্তাবিত কাজের নাম (Optional)',
+                      isDense: true,
+                    ),
+                  ),
+                  TextField(
+                    controller: locationCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'কাজের স্থান/গ্রাম (Optional)',
+                      isDense: true,
+                    ),
+                  ),
+                  TextField(
+                    controller: startDateCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'কাজ শুরুর সম্ভাব্য তারিখ (Optional)',
+                      isDense: true,
+                    ),
+                  ),
+                  TextField(
+                    controller: mobileCtrl,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(
+                      labelText: 'সুপারভাইজারের মোবাইল নম্বর (Optional)',
+                      isDense: true,
+                    ),
+                  ),
+                  TextField(
+                    controller: addressCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'সুপারভাইজারের ঠিকানা (Optional)',
+                      isDense: true,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: generating ? null : () => Navigator.pop(ctx),
+              child: const Text('No / না'),
+            ),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFE65100),
+                foregroundColor: Colors.white,
+              ),
+              icon: generating
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        color: Colors.white,
+                        strokeWidth: 2,
+                      ),
+                    )
+                  : const Icon(Icons.picture_as_pdf),
+              label: Text(generating ? 'Generating...' : 'Yes / হ্যাঁ, Form 4A'),
+              onPressed: generating
+                  ? null
+                  : () async {
+                      setDialogState(() => generating = true);
+                      try {
+                        final res = await _pdfService.generateWorkDemandPdf(
+                          panchayat: gp,
+                          batchName: gp.effectiveBatchName,
+                          generatedBy: widget.currentUser.userName,
+                          selections:
+                              _buildCurrentSelections(selectedCardsList, gp),
+                          filePrefix:
+                              '${gp.code}_${widget.currentUser.userId}',
+                          workName: workNameCtrl.text,
+                          workLocation: locationCtrl.text,
+                          expectedStartDate: startDateCtrl.text,
+                          supervisorName: widget.currentUser.userName,
+                          supervisorMobile: mobileCtrl.text,
+                          supervisorAddress: addressCtrl.text,
+                        );
+                        if (!ctx.mounted) return;
+                        Navigator.pop(ctx);
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            backgroundColor: Colors.green.shade800,
+                            content: Text(res.isWebDownload
+                                ? 'Form 4A PDF ডাউনলোড হয়েছে: ${res.fileName}'
+                                : 'Form 4A PDF সেভ হয়েছে: ${res.path}'),
+                            action: (!res.isWebDownload && res.path != null)
+                                ? SnackBarAction(
+                                    label: 'OPEN',
+                                    textColor: Colors.white,
+                                    onPressed: () => openSavedFile(res.path!),
+                                  )
+                                : null,
+                          ),
+                        );
+                      } catch (e) {
+                        setDialogState(() => generating = false);
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            backgroundColor: Colors.red,
+                            content: Text('PDF তৈরি ব্যর্থ: $e'),
+                          ),
+                        );
+                      }
+                    },
             ),
           ],
         ),
@@ -839,99 +992,63 @@ class _UserDashboardState extends State<UserDashboard> {
                         ),
                       ],
                     ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          flex: 3,
-                          child: SizedBox(
-                            height: 50,
-                            child: ElevatedButton.icon(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: saffronPrimary,
-                                foregroundColor: Colors.white,
-                              ),
-                              icon: const Icon(Icons.check_circle),
-                              label: Text(
-                                _submitting
-                                    ? 'SUBMITTING...'
-                                    : 'SUBMIT ($selectedCount)',
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.bold),
-                              ),
-                              onPressed: (selectedCount == 0 || _submitting)
-                                  ? null
-                                  : () async {
-                                      setState(() => _submitting = true);
-                                      try {
-                                        await _firestoreService
-                                            .saveAndSubmitUserSelections(
-                                          user: widget.currentUser,
-                                          batchId:
-                                              livePanchayat.effectiveBatchId,
-                                          batchName:
-                                              livePanchayat.effectiveBatchName,
-                                          selectedCards: selectedCardsList,
-                                        );
-                                        if (!context.mounted) return;
-                                        ScaffoldMessenger.of(context)
-                                            .showSnackBar(
-                                          SnackBar(
-                                            backgroundColor:
-                                                Colors.green.shade800,
-                                            content: Text(
-                                                '$selectedCount টি Job Card "${livePanchayat.effectiveBatchName}"-এ Submit হয়েছে!'),
-                                          ),
-                                        );
-                                      } catch (e) {
-                                        if (!context.mounted) return;
-                                        ScaffoldMessenger.of(context)
-                                            .showSnackBar(
-                                          SnackBar(
-                                            backgroundColor: Colors.red,
-                                            content: Text('Submit ব্যর্থ: $e'),
-                                          ),
-                                        );
-                                      } finally {
-                                        if (mounted) {
-                                          setState(() => _submitting = false);
-                                        }
-                                      }
-                                    },
-                            ),
+                    child: SizedBox(
+                      width: double.infinity,
+                      height: 50,
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: saffronPrimary,
+                          foregroundColor: Colors.white,
+                        ),
+                        icon: const Icon(Icons.check_circle),
+                        label: Text(
+                          _submitting
+                              ? 'SUBMITTING...'
+                              : 'SUBMIT ($selectedCount)',
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          flex: 2,
-                          child: SizedBox(
-                            height: 50,
-                            child: OutlinedButton.icon(
-                              icon: const Icon(Icons.download),
-                              label: const Text('EXPORT'),
-                              onPressed: selectedCount == 0
-                                  ? null
-                                  : () {
-                                      Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (_) => ExcelExportScreen(
-                                            currentUser: widget.currentUser,
-                                            panchayat: livePanchayat,
-                                            batchName:
-                                                livePanchayat.effectiveBatchName,
-                                            selectedList:
-                                                _buildCurrentSelections(
-                                              selectedCardsList,
-                                              livePanchayat,
-                                            ),
-                                          ),
-                                        ),
-                                      );
-                                    },
-                            ),
-                          ),
-                        ),
-                      ],
+                        onPressed: (selectedCount == 0 || _submitting)
+                            ? null
+                            : () async {
+                                setState(() => _submitting = true);
+                                try {
+                                  await _firestoreService
+                                      .saveAndSubmitUserSelections(
+                                    user: widget.currentUser,
+                                    batchId: livePanchayat.effectiveBatchId,
+                                    batchName: livePanchayat.effectiveBatchName,
+                                    selectedCards: selectedCardsList,
+                                  );
+                                  if (!mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      backgroundColor: Colors.green.shade800,
+                                      content: Text(
+                                          '$selectedCount টি Job Card "${livePanchayat.effectiveBatchName}"-এ Submit হয়েছে!'),
+                                    ),
+                                  );
+                                  await _showForm4APrompt(
+                                    livePanchayat,
+                                    selectedCardsList,
+                                  );
+                                } catch (e) {
+                                  if (!mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      backgroundColor: Colors.red,
+                                      content: Text('Submit ব্যর্থ: $e'),
+                                    ),
+                                  );
+                                } finally {
+                                  if (mounted) {
+                                    setState(() => _submitting = false);
+                                  }
+                                }
+                              },
+                      ),
                     ),
                   ),
                 ],

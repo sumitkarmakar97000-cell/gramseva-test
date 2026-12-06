@@ -25,7 +25,7 @@ class _SuperAdminDashboardState extends State<SuperAdminDashboard> {
     final gpNameCtrl = TextEditingController();
     final blockCtrl = TextEditingController();
     final districtCtrl = TextEditingController();
-    final maxUsersCtrl = TextEditingController(text: '10');
+    final maxUsersCtrl = TextEditingController(text: '30');
     final validityCtrl = TextEditingController(text: '365');
     final adminIdCtrl = TextEditingController(text: 'ADMIN01');
     final adminNameCtrl = TextEditingController();
@@ -98,16 +98,16 @@ class _SuperAdminDashboardState extends State<SuperAdminDashboard> {
                         selectedPlan = val;
                         if (val == 'trial') {
                           validityCtrl.text = '14';
-                          maxUsersCtrl.text = '3';
+                          maxUsersCtrl.text = '5';
                         } else if (val == 'basic') {
                           validityCtrl.text = '365';
-                          maxUsersCtrl.text = '5';
+                          maxUsersCtrl.text = '15';
                         } else if (val == 'standard') {
                           validityCtrl.text = '365';
-                          maxUsersCtrl.text = '15';
+                          maxUsersCtrl.text = '30';
                         } else {
                           validityCtrl.text = '365';
-                          maxUsersCtrl.text = '50';
+                          maxUsersCtrl.text = '30';
                         }
                       });
                     },

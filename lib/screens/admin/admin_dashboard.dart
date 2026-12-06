@@ -281,7 +281,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                     const SizedBox(width: 12),
                     Expanded(
                       child: _StatCard(
-                        title: 'Staff (${liveGp.maxUsers} Max)',
+                        title: 'Staff (${liveGp.effectiveMaxUsers} Max)',
                         value: _loadingCounts
                             ? '...'
                             : '${_counts?.usersCount ?? 0}',
@@ -343,7 +343,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                           padding: const EdgeInsets.symmetric(vertical: 14),
                         ),
                         icon: const Icon(Icons.picture_as_pdf),
-                        label: const Text('OFFICIAL PDF'),
+                        label: const Text('FORM 4A PDF'),
                         onPressed: _exporting
                             ? null
                             : () => _exportActiveBatch(liveGp, asPdf: true),

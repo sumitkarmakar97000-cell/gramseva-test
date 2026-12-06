@@ -148,7 +148,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                 padding: const EdgeInsets.all(12),
                 color: Colors.orange.shade50,
                 child: Text(
-                  'Staff Quota: ${users.length} / ${widget.panchayat.maxUsers} জন ব্যবহৃত (${widget.panchayat.planType.toUpperCase()} Plan)',
+                  'Staff Quota: ${users.length} / ${widget.panchayat.effectiveMaxUsers} জন ব্যবহৃত (${widget.panchayat.planType.toUpperCase()} Plan)',
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
               ),
