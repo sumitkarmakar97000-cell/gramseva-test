@@ -56,6 +56,36 @@ class _AdminSchemesScreenState extends State<AdminSchemesScreen> {
     }
   }
 
+  Future<void> _exportAllPdf(List<SchemeEntryModel> list) async {
+    if (list.isEmpty || _exporting) return;
+    setState(() => _exporting = true);
+    try {
+      final res = await _pdfService.generateAllSchemesTablePdf(
+        panchayat: widget.panchayat,
+        user: widget.adminUser,
+        entries: list,
+        includeOfficeFields: true,
+        filePrefix: '${widget.panchayat.code}_OFFICE',
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Colors.green.shade700,
+          content: Text(res.isWebDownload
+              ? '${list.length} টি Scheme-এর Table PDF ডাউনলোড হয়েছে!'
+              : 'PDF সেভ হয়েছে: ${res.path}'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(backgroundColor: Colors.red, content: Text('PDF Error: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
   Future<void> _exportPdf(SchemeEntryModel entry) async {
     if (_exporting) return;
     setState(() => _exporting = true);
@@ -168,10 +198,18 @@ class _AdminSchemesScreenState extends State<AdminSchemesScreen> {
                         foregroundColor: Colors.white,
                       ),
                       icon: const Icon(Icons.table_view, size: 18),
-                      label: const Text('Export All Excel'),
+                      label: const Text('All Excel'),
                       onPressed: (filtered.isEmpty || _exporting)
                           ? null
                           : () => _exportExcel(filtered),
+                    ),
+                    const SizedBox(width: 6),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.picture_as_pdf, size: 18),
+                      label: const Text('All PDF'),
+                      onPressed: (filtered.isEmpty || _exporting)
+                          ? null
+                          : () => _exportAllPdf(filtered),
                     ),
                   ],
                 ),

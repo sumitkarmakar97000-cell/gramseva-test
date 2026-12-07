@@ -384,8 +384,8 @@ class _SchemeEntryFormScreenState extends State<SchemeEntryFormScreen> {
       schemeName: _schemeNameCtrl.text,
       prioritySlNo: _priorityCtrl.text,
       locationVillage: _villageCtrl.text,
-      atFlag: _atFlagCtrl.text,
-      fromFlag: _fromFlagCtrl.text,
+      atFlag: _isOffice ? _atFlagCtrl.text : (e?.atFlag ?? ''),
+      fromFlag: _isOffice ? _fromFlagCtrl.text : (e?.fromFlag ?? ''),
       startLocation: _startLocCtrl.text,
       toFlag: _isOffice ? _toFlagCtrl.text : (e?.toFlag ?? 'to'),
       endLocation: _endLocCtrl.text,
@@ -448,7 +448,7 @@ class _SchemeEntryFormScreenState extends State<SchemeEntryFormScreen> {
     }
 
     final validPhotos = _collectValidPhotos();
-    if (validPhotos.isEmpty) {
+    if (!_isOffice && validPhotos.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           backgroundColor: Colors.red,
@@ -478,6 +478,9 @@ class _SchemeEntryFormScreenState extends State<SchemeEntryFormScreen> {
           content: Text('Scheme Entry সফলভাবে সেভ হয়েছে!'),
         ),
       );
+      if (!_isOffice) {
+        Navigator.pop(context);
+      }
       return true;
     } catch (e) {
       setState(() => _saving = false);
@@ -491,10 +494,13 @@ class _SchemeEntryFormScreenState extends State<SchemeEntryFormScreen> {
 
   Future<void> _exportPdf() async {
     final validPhotos = _collectValidPhotos();
-    if (validPhotos.isEmpty || _schemeNameCtrl.text.trim().isEmpty) {
+    if (_schemeNameCtrl.text.trim().isEmpty ||
+        (!_isOffice && validPhotos.isEmpty)) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('PDF ডাউনলোডের আগে Scheme Name ও কমপক্ষে ১টি Photo দিন।'),
+        SnackBar(
+          content: Text(_isOffice
+              ? 'PDF ডাউনলোডের আগে Scheme Name দিন।'
+              : 'PDF ডাউনলোডের আগে Scheme Name ও কমপক্ষে ১টি Photo দিন।'),
         ),
       );
       return;
@@ -649,15 +655,17 @@ class _SchemeEntryFormScreenState extends State<SchemeEntryFormScreen> {
                       _field(_schemeNameCtrl, 'Scheme Name (F) *'),
                       _field(_villageCtrl,
                           'At the Location (Village/Mouza Name) (H)'),
-                      Row(
-                        children: [
-                          Expanded(child: _field(_atFlagCtrl, 'At flag (I)')),
-                          const SizedBox(width: 8),
-                          Expanded(child: _field(_fromFlagCtrl, 'from flag (J)')),
-                        ],
-                      ),
+                      if (_isOffice) ...[
+                        Row(
+                          children: [
+                            Expanded(child: _field(_atFlagCtrl, 'At flag (I) [Office]')),
+                            const SizedBox(width: 8),
+                            Expanded(child: _field(_fromFlagCtrl, 'from flag (J) [Office]')),
+                          ],
+                        ),
+                        _field(_toFlagCtrl, 'to flag (L) [Office]'),
+                      ],
                       _field(_startLocCtrl, 'Start Location (K)'),
-                      if (_isOffice) _field(_toFlagCtrl, 'to flag (L) [Office]'),
                       _field(_endLocCtrl, 'End Location (M)'),
                       Row(
                         children: [
@@ -707,7 +715,9 @@ class _SchemeEntryFormScreenState extends State<SchemeEntryFormScreen> {
 
                       const SizedBox(height: 12),
                       _sectionHeader(
-                        '3. Site Photos with Lat / Long (Min 1, Max 4)',
+                        _isOffice
+                            ? '3. Site Photos & Lat / Long (Photo Optional for Office, Max 4)'
+                            : '3. Site Photos with Lat / Long (Min 1, Max 4)',
                         Icons.add_a_photo,
                       ),
                       for (int i = 0; i < _photoSlots.length; i++)
@@ -1108,8 +1118,8 @@ class _SchemeEntryFormScreenState extends State<SchemeEntryFormScreen> {
                           onPressed: _saving ? null : _saveEntry,
                         ),
                       ),
-                      const SizedBox(height: 10),
-                      if (_isOffice)
+                      if (_isOffice) ...[
+                        const SizedBox(height: 10),
                         Row(
                           children: [
                             Expanded(
@@ -1138,18 +1148,8 @@ class _SchemeEntryFormScreenState extends State<SchemeEntryFormScreen> {
                               ),
                             ),
                           ],
-                        )
-                      else
-                        SizedBox(
-                          height: 48,
-                          child: OutlinedButton.icon(
-                            icon: const Icon(Icons.picture_as_pdf),
-                            label: Text(_exporting
-                                ? 'GENERATING PDF...'
-                                : 'DOWNLOAD SCHEME PDF'),
-                            onPressed: _exporting ? null : _exportPdf,
-                          ),
                         ),
+                      ],
                       const SizedBox(height: 24),
                     ],
                   ),

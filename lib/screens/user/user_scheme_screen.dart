@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import '../../core/models/panchayat_model.dart';
 import '../../core/models/scheme_entry_model.dart';
 import '../../core/models/user_model.dart';
+import '../../core/services/excel_service.dart' show openSavedFile;
 import '../../core/services/firestore_service.dart';
 import '../../core/services/pdf_service.dart';
 import '../schemes/scheme_entry_form_screen.dart';
@@ -26,19 +27,15 @@ class _UserSchemeScreenState extends State<UserSchemeScreen> {
   final PdfService _pdfService = PdfService();
   bool _generatingPdf = false;
 
-  Future<void> _downloadPdf(SchemeEntryModel entry) async {
-    if (_generatingPdf) return;
+  Future<void> _downloadConsolidatedPdf(List<SchemeEntryModel> entries) async {
+    if (_generatingPdf || entries.isEmpty) return;
     setState(() => _generatingPdf = true);
     try {
-      final photos = await _firestoreService.fetchSchemeEntryPhotos(
-        widget.panchayat.id,
-        entry.id,
-      );
-      final res = await _pdfService.generateSchemeEntryPdf(
+      final res = await _pdfService.generateAllSchemesTablePdf(
         panchayat: widget.panchayat,
-        entry: entry,
-        photos: photos,
-        includeOfficeFields: false, // Hide Col L & Q-AN for normal users
+        user: widget.currentUser,
+        entries: entries,
+        includeOfficeFields: false,
         filePrefix: '${widget.panchayat.code}_${widget.currentUser.userId}',
       );
       if (!mounted) return;
@@ -46,8 +43,15 @@ class _UserSchemeScreenState extends State<UserSchemeScreen> {
         SnackBar(
           backgroundColor: Colors.green.shade700,
           content: Text(res.isWebDownload
-              ? 'Scheme PDF ডাউনলোড হয়েছে: ${res.fileName}'
-              : 'Scheme PDF সেভ হয়েছে: ${res.path}'),
+              ? '${entries.length} টি Scheme-এর PDF ডাউনলোড হয়েছে: ${res.fileName}'
+              : '${entries.length} টি Scheme-এর PDF সেভ হয়েছে: ${res.path}'),
+          action: (!res.isWebDownload && res.path != null)
+              ? SnackBarAction(
+                  label: 'OPEN',
+                  textColor: Colors.white,
+                  onPressed: () => openSavedFile(res.path!),
+                )
+              : null,
         ),
       );
     } catch (e) {
@@ -64,148 +68,224 @@ class _UserSchemeScreenState extends State<UserSchemeScreen> {
   Widget build(BuildContext context) {
     const saffronPrimary = Color(0xFFE65100);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text('Scheme Entries (${widget.panchayat.code})'),
-        backgroundColor: saffronPrimary,
-        foregroundColor: Colors.white,
+    return StreamBuilder<List<SchemeEntryModel>>(
+      stream: _firestoreService.watchSchemeEntries(
+        widget.panchayat.id,
+        submittedByUid: widget.currentUser.uid,
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: saffronPrimary,
-        foregroundColor: Colors.white,
-        onPressed: () => Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => SchemeEntryFormScreen(
-              currentUser: widget.currentUser,
-              panchayat: widget.panchayat,
-            ),
-          ),
-        ),
-        icon: const Icon(Icons.add),
-        label: const Text('New Scheme Entry'),
-      ),
-      body: StreamBuilder<List<SchemeEntryModel>>(
-        stream: _firestoreService.watchSchemeEntries(
-          widget.panchayat.id,
-          submittedByUid: widget.currentUser.uid,
-        ),
-        builder: (context, snap) {
-          if (snap.hasError) {
-            return Center(child: Text('Error: ${snap.error}'));
-          }
-          if (!snap.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
+      builder: (context, snap) {
+        final entries = snap.data ?? [];
 
-          final entries = snap.data!;
-          if (entries.isEmpty) {
-            return const Center(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Text(
-                  'আপনি এখনো কোনো Scheme Entry করেননি।\nনিচের "+ New Scheme Entry" বাটনে ক্লিক করে ফর্ম পূরণ ও ১–৪টি ছবি আপলোড করুন।',
-                  textAlign: TextAlign.center,
-                ),
-              ),
-            );
-          }
-
-          return ListView.builder(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 84),
-            itemCount: entries.length,
-            itemBuilder: (context, index) {
-              final entry = entries[index];
-              final isDone = entry.status == 'office_completed';
-              final dateStr = entry.createdAt != null
-                  ? DateFormat('dd MMM yyyy').format(entry.createdAt!)
-                  : '';
-
-              return Card(
-                margin: const EdgeInsets.only(bottom: 10),
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              entry.schemeName,
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                          Chip(
-                            backgroundColor: isDone
-                                ? Colors.green.shade100
-                                : Colors.orange.shade100,
-                            label: Text(
-                              isDone ? 'OFFICE COMPLETED' : 'SUBMITTED',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: isDone
-                                    ? Colors.green.shade800
-                                    : Colors.orange.shade900,
-                              ),
-                            ),
-                          ),
-                        ],
+        return Scaffold(
+          appBar: AppBar(
+            title: Text('Scheme Entries (${widget.panchayat.code})'),
+            backgroundColor: saffronPrimary,
+            foregroundColor: Colors.white,
+            actions: [
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: TextButton.icon(
+                  style: TextButton.styleFrom(foregroundColor: Colors.white),
+                  icon: const Icon(Icons.add),
+                  label: const Text('New Entry'),
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => SchemeEntryFormScreen(
+                        currentUser: widget.currentUser,
+                        panchayat: widget.panchayat,
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Sansad: ${entry.sansadNo.isEmpty ? "-" : entry.sansadNo} • Village: ${entry.locationVillage.isEmpty ? "-" : entry.locationVillage} • Photos: ${entry.photoCount}',
-                      ),
-                      if (dateStr.isNotEmpty)
-                        Text(
-                          'Date: $dateStr',
-                          style: TextStyle(
-                              fontSize: 12, color: Colors.grey.shade600),
-                        ),
-                      const SizedBox(height: 8),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          TextButton.icon(
-                            icon: const Icon(Icons.edit, size: 18),
-                            label: const Text('Edit'),
-                            onPressed: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => SchemeEntryFormScreen(
-                                  currentUser: widget.currentUser,
-                                  panchayat: widget.panchayat,
-                                  existingEntry: entry,
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: saffronPrimary,
-                              foregroundColor: Colors.white,
-                            ),
-                            icon: const Icon(Icons.picture_as_pdf, size: 18),
-                            label: const Text('Download PDF'),
-                            onPressed: _generatingPdf
-                                ? null
-                                : () => _downloadPdf(entry),
-                          ),
-                        ],
-                      ),
-                    ],
+                    ),
                   ),
                 ),
-              );
-            },
-          );
-        },
-      ),
+              ),
+            ],
+          ),
+          body: snap.hasError
+              ? Center(child: Text('Error: ${snap.error}'))
+              : !snap.hasData
+                  ? const Center(child: CircularProgressIndicator())
+                  : Column(
+                      children: [
+                        Expanded(
+                          child: entries.isEmpty
+                              ? Center(
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(24),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Text(
+                                          'আপনি এখনো কোনো Scheme Entry করেননি।\nনিচের "+ New Scheme Entry" বাটনে ক্লিক করে ফর্ম পূরণ ও ১–৪টি ছবি আপলোড করুন।',
+                                          textAlign: TextAlign.center,
+                                        ),
+                                        const SizedBox(height: 16),
+                                        ElevatedButton.icon(
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor: saffronPrimary,
+                                            foregroundColor: Colors.white,
+                                          ),
+                                          icon: const Icon(Icons.add),
+                                          label: const Text('New Scheme Entry'),
+                                          onPressed: () => Navigator.push(
+                                            context,
+                                            MaterialPageRoute(
+                                              builder: (_) =>
+                                                  SchemeEntryFormScreen(
+                                                currentUser: widget.currentUser,
+                                                panchayat: widget.panchayat,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                )
+                              : ListView.builder(
+                                  padding: const EdgeInsets.all(12),
+                                  itemCount: entries.length,
+                                  itemBuilder: (context, index) {
+                                    final entry = entries[index];
+                                    final isDone =
+                                        entry.status == 'office_completed';
+                                    final dateStr = entry.createdAt != null
+                                        ? DateFormat('dd MMM yyyy')
+                                            .format(entry.createdAt!)
+                                        : '';
+
+                                    return Card(
+                                      margin: const EdgeInsets.only(bottom: 10),
+                                      child: ListTile(
+                                        leading: CircleAvatar(
+                                          backgroundColor:
+                                              Colors.orange.shade100,
+                                          child: Text(
+                                            '${index + 1}',
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                              color: saffronPrimary,
+                                            ),
+                                          ),
+                                        ),
+                                        title: Text(
+                                          entry.schemeName,
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.bold),
+                                        ),
+                                        subtitle: Text(
+                                          'Sansad: ${entry.sansadNo.isEmpty ? "-" : entry.sansadNo} • Village: ${entry.locationVillage.isEmpty ? "-" : entry.locationVillage} • Photos: ${entry.photoCount}${dateStr.isEmpty ? "" : " • $dateStr"}',
+                                        ),
+                                        trailing: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Chip(
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                              backgroundColor: isDone
+                                                  ? Colors.green.shade100
+                                                  : Colors.orange.shade100,
+                                              label: Text(
+                                                isDone ? 'DONE' : 'SUBMITTED',
+                                                style: TextStyle(
+                                                  fontSize: 10.5,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: isDone
+                                                      ? Colors.green.shade800
+                                                      : Colors.orange.shade900,
+                                                ),
+                                              ),
+                                            ),
+                                            IconButton(
+                                              icon: const Icon(Icons.edit,
+                                                  color: Colors.blue),
+                                              tooltip: 'Edit',
+                                              onPressed: () => Navigator.push(
+                                                context,
+                                                MaterialPageRoute(
+                                                  builder: (_) =>
+                                                      SchemeEntryFormScreen(
+                                                    currentUser:
+                                                        widget.currentUser,
+                                                    panchayat: widget.panchayat,
+                                                    existingEntry: entry,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: const BoxDecoration(
+                            color: Colors.white,
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black12,
+                                blurRadius: 4,
+                                offset: Offset(0, -2),
+                              ),
+                            ],
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                flex: 2,
+                                child: SizedBox(
+                                  height: 50,
+                                  child: OutlinedButton.icon(
+                                    icon: const Icon(Icons.add),
+                                    label: const Text('ADD SCHEME'),
+                                    onPressed: () => Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => SchemeEntryFormScreen(
+                                          currentUser: widget.currentUser,
+                                          panchayat: widget.panchayat,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                flex: 3,
+                                child: SizedBox(
+                                  height: 50,
+                                  child: ElevatedButton.icon(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: saffronPrimary,
+                                      foregroundColor: Colors.white,
+                                    ),
+                                    icon: const Icon(Icons.picture_as_pdf),
+                                    label: Text(
+                                      _generatingPdf
+                                          ? 'GENERATING PDF...'
+                                          : 'DOWNLOAD PDF (${entries.length})',
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.bold),
+                                    ),
+                                    onPressed:
+                                        (entries.isEmpty || _generatingPdf)
+                                            ? null
+                                            : () => _downloadConsolidatedPdf(
+                                                entries),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+        );
+      },
     );
   }
 }
