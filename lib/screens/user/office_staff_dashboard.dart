@@ -4,6 +4,7 @@ import '../../core/models/user_model.dart';
 import '../../core/services/auth_service.dart';
 import '../admin/admin_schemes_screen.dart';
 import '../home/home_screen.dart';
+import 'job_card_status_view.dart';
 import 'user_dashboard.dart';
 
 class OfficeStaffDashboard extends StatelessWidget {
@@ -117,6 +118,33 @@ class OfficeStaffDashboard extends StatelessWidget {
                       MaterialPageRoute(
                         builder: (_) => UserDashboard(
                           currentUser: staffUser,
+                          panchayat: panchayat,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Card(
+                  elevation: 3,
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.all(16),
+                    leading: const CircleAvatar(
+                      backgroundColor: Color(0xFF0284C7),
+                      child: Icon(Icons.fact_check_outlined, color: Colors.white),
+                    ),
+                    title: const Text(
+                      'Job Card Status Check',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    subtitle: const Text(
+                      'নাম অথবা Job Card নম্বর দিয়ে বর্তমান ব্যাচ ও পূর্বের কাজের ইতিহাস দেখুন',
+                    ),
+                    trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => JobCardStatusScreen(
                           panchayat: panchayat,
                         ),
                       ),

@@ -484,6 +484,15 @@ class FirestoreService {
     return list;
   }
 
+  Future<List<SelectionModel>> fetchAllGpSelections(String gpId) async {
+    final snap = await _selectionsRef(gpId).get();
+    final list =
+        snap.docs.map((d) => SelectionModel.fromMap(d.data(), d.id)).toList();
+    list.sort((a, b) => (b.submittedAt ?? b.selectedAt ?? DateTime(2000))
+        .compareTo(a.submittedAt ?? a.selectedAt ?? DateTime(2000)));
+    return list;
+  }
+
   Future<void> saveAndSubmitUserSelections({
     required UserModel user,
     required String batchId,
