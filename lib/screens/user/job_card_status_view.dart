@@ -57,6 +57,7 @@ class JobCardStatusView extends StatefulWidget {
   final PanchayatModel panchayat;
   final List<JobCardModel>? initialCards;
   final String initialQuery;
+  final String initialVillage;
   final VoidCallback? onApplyForWorkTap;
 
   const JobCardStatusView({
@@ -64,6 +65,7 @@ class JobCardStatusView extends StatefulWidget {
     required this.panchayat,
     this.initialCards,
     this.initialQuery = '',
+    this.initialVillage = '',
     this.onApplyForWorkTap,
   });
 
@@ -197,14 +199,26 @@ class _JobCardStatusViewState extends State<JobCardStatusView> {
       ];
 
       if (!mounted) return;
+      final preferredVillage = widget.initialVillage.trim().toLowerCase();
+      var resolvedVillage = _selectedVillage;
+      if (resolvedVillage == 'All' && preferredVillage.isNotEmpty) {
+        final match = villageList.where(
+          (v) => v != 'All' && v.toLowerCase() == preferredVillage,
+        );
+        if (match.isNotEmpty) {
+          resolvedVillage = match.first;
+        }
+      }
+      if (!villageList.contains(resolvedVillage)) {
+        resolvedVillage = 'All';
+      }
+
       setState(() {
         _statusMeta = statusData.meta;
         _statusEntries = statusData.entries;
         _entriesByJobCard = byJc;
         _villages = villageList;
-        if (!villageList.contains(_selectedVillage)) {
-          _selectedVillage = 'All';
-        }
+        _selectedVillage = resolvedVillage;
         _statusLoadNotice = statusNotice;
         _cards = fallbackCards;
         _historyByKey = map;

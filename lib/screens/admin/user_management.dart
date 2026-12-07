@@ -17,11 +17,50 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
   final AuthService _authService = AuthService();
   final FirestoreService _firestoreService = FirestoreService();
 
+  static const _roleOptions = [
+    (
+      value: 'supervisor',
+      label: 'VB-G RAM-G Supervisor (Work + Scheme + Status)',
+    ),
+    (
+      value: 'member',
+      label: 'Panchayat Member (Sansad Work + Scheme + Status)',
+    ),
+    (
+      value: 'pradhan',
+      label: 'Panchayat Pradhan (Monitoring & Reports)',
+    ),
+    (
+      value: 'office_staff',
+      label: 'Office Staff (Q–AN Entry + 54-Col Excel)',
+    ),
+    (
+      value: 'user',
+      label: 'Field Staff (General)',
+    ),
+  ];
+
+  Color _roleColor(String role) {
+    switch (role) {
+      case 'pradhan':
+        return const Color(0xFF7C2D12);
+      case 'office_staff':
+        return Colors.indigo;
+      case 'supervisor':
+        return Colors.teal.shade700;
+      case 'member':
+        return const Color(0xFFE65100);
+      default:
+        return Colors.blueGrey;
+    }
+  }
+
   void _showCreateUserDialog() {
     final userIdCtrl = TextEditingController();
     final nameCtrl = TextEditingController();
     final passCtrl = TextEditingController();
-    String selectedRole = 'user';
+    final sansadCtrl = TextEditingController();
+    String selectedRole = 'supervisor';
     bool isCreating = false;
 
     showDialog(
@@ -29,49 +68,72 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('নতুন User / Office Staff তৈরি করুন'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                'GP Code: ${widget.panchayat.code} (লগইনে এই GP Code লাগবে)',
-                style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
-              ),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
-                initialValue: selectedRole,
-                decoration: const InputDecoration(labelText: 'User Role'),
-                items: const [
-                  DropdownMenuItem(
-                    value: 'user',
-                    child: Text('Field User (Work + Scheme PDF)'),
+          title: const Text('নতুন GP টিম মেম্বার তৈরি করুন'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'GP Code: ${widget.panchayat.code} (লগইনে এই GP Code লাগবে)',
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: selectedRole,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Role / পদবী',
+                    border: OutlineInputBorder(),
                   ),
-                  DropdownMenuItem(
-                    value: 'office_staff',
-                    child: Text('Office Staff (Q–AN Entry + Excel)'),
+                  items: _roleOptions
+                      .map((r) => DropdownMenuItem(
+                            value: r.value,
+                            child: Text(r.label,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 13)),
+                          ))
+                      .toList(),
+                  onChanged: (val) {
+                    if (val != null) setDialogState(() => selectedRole = val);
+                  },
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: userIdCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Login ID (যেমন: SUP01 / MEM01 / PRADHAN)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'নাম (বাংলা বা ইংরেজি)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                if (selectedRole == 'member' || selectedRole == 'supervisor') ...[
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: sansadCtrl,
+                    decoration: const InputDecoration(
+                      labelText:
+                          'Assigned Sansad / Village (Optional, যেমন: Kajigram-I)',
+                      border: OutlineInputBorder(),
+                    ),
                   ),
                 ],
-                onChanged: (val) {
-                  if (val != null) setDialogState(() => selectedRole = val);
-                },
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: userIdCtrl,
-                decoration:
-                    const InputDecoration(labelText: 'User ID (যেমন: USER01)'),
-              ),
-              TextField(
-                controller: nameCtrl,
-                decoration: const InputDecoration(
-                    labelText: 'User Name (বাংলা বা ইংরেজি)'),
-              ),
-              TextField(
-                controller: passCtrl,
-                decoration: const InputDecoration(
-                    labelText: 'Password (কমপক্ষে ৬ অক্ষর)'),
-              ),
-            ],
+                const SizedBox(height: 10),
+                TextField(
+                  controller: passCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Password (কমপক্ষে ৬ অক্ষর)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
           ),
           actions: [
             TextButton(
@@ -101,6 +163,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                           userName: nameCtrl.text,
                           password: passCtrl.text,
                           role: selectedRole,
+                          assignedSansad: sansadCtrl.text,
                         );
                         if (!ctx.mounted) return;
                         Navigator.pop(ctx);
@@ -133,13 +196,90 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
     );
   }
 
+  void _showEditRoleDialog(UserModel user) {
+    String selectedRole =
+        UserModel.gpTeamRoles.contains(user.role) ? user.role : 'user';
+    final sansadCtrl = TextEditingController(text: user.assignedSansad);
+    bool saving = false;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text('${user.userName} (${user.userId})'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<String>(
+                initialValue: selectedRole,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Role / পদবী',
+                  border: OutlineInputBorder(),
+                ),
+                items: _roleOptions
+                    .map((r) => DropdownMenuItem(
+                          value: r.value,
+                          child: Text(r.label,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 13)),
+                        ))
+                    .toList(),
+                onChanged: (val) {
+                  if (val != null) setDialogState(() => selectedRole = val);
+                },
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: sansadCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Assigned Sansad / Village (Optional)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(ctx),
+              child: const Text('বাতিল'),
+            ),
+            ElevatedButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      setDialogState(() => saving = true);
+                      try {
+                        await _firestoreService.updateUserRoleAndSansad(
+                          uid: user.uid,
+                          role: selectedRole,
+                          assignedSansad: sansadCtrl.text,
+                        );
+                        if (!ctx.mounted) return;
+                        Navigator.pop(ctx);
+                      } catch (e) {
+                        setDialogState(() => saving = false);
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('Update error: $e')),
+                        );
+                      }
+                    },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     const saffronPrimary = Color(0xFFE65100);
 
     return Scaffold(
       appBar: AppBar(
-        title: Text('Users (${widget.panchayat.code})'),
+        title: Text('GP Team & Roles (${widget.panchayat.code})'),
         backgroundColor: saffronPrimary,
         foregroundColor: Colors.white,
       ),
@@ -168,14 +308,15 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                 padding: const EdgeInsets.all(12),
                 color: Colors.orange.shade50,
                 child: Text(
-                  'Staff Quota: ${users.length} / ${widget.panchayat.effectiveMaxUsers} জন ব্যবহৃত (${widget.panchayat.planType.toUpperCase()} Plan)',
+                  'Team Quota: ${users.length} / ${widget.panchayat.effectiveMaxUsers} জন ব্যবহৃত (${widget.panchayat.planType.toUpperCase()} Plan) • ট্যাপ করে Role/Sansad পরিবর্তন করুন',
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
               ),
               Expanded(
                 child: users.isEmpty
                     ? const Center(
-                        child: Text('এখনো কোনো Staff User তৈরি করা হয়নি।'),
+                        child: Text(
+                            'এখনো কোনো Pradhan, Member, Supervisor বা Office Staff তৈরি করা হয়নি।'),
                       )
                     : ListView.builder(
                         padding: const EdgeInsets.only(
@@ -183,27 +324,50 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                         itemCount: users.length,
                         itemBuilder: (context, index) {
                           final user = users[index];
+                          final rColor = _roleColor(user.role);
                           return Card(
                             child: ListTile(
+                              onTap: () => _showEditRoleDialog(user),
                               leading: CircleAvatar(
                                 backgroundColor: user.isActive
-                                    ? Colors.green.shade100
+                                    ? rColor.withValues(alpha: 0.14)
                                     : Colors.red.shade100,
                                 child: Icon(
                                   user.isActive
-                                      ? Icons.check_circle
+                                      ? Icons.person
                                       : Icons.block,
-                                  color:
-                                      user.isActive ? Colors.green : Colors.red,
+                                  color: user.isActive ? rColor : Colors.red,
                                 ),
                               ),
-                              title: Text(
-                                '${user.userName} (${user.userId})',
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.bold),
+                              title: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      '${user.userName} (${user.userId})',
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.bold),
+                                    ),
+                                  ),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: rColor.withValues(alpha: 0.12),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Text(
+                                      user.roleDisplayLabel,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                        color: rColor,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                               subtitle: Text(
-                                '${user.isOfficeStaff ? "Office Staff (Q–AN + Excel)" : "Field User"} • Job Cards: ${user.selectedCount} টি',
+                                '${user.assignedSansad.isNotEmpty ? 'Sansad: ${user.assignedSansad} • ' : ''}Job Cards: ${user.selectedCount} টি',
                               ),
                               trailing: Switch(
                                 value: user.isActive,

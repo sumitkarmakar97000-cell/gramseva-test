@@ -100,8 +100,20 @@ class _UserDashboardState extends State<UserDashboard> {
       }
 
       if (mounted) {
+        var initialSansad = _selectedSansad;
+        final assigned = widget.currentUser.assignedSansad.trim().toLowerCase();
+        if (initialSansad == 'All' && assigned.isNotEmpty) {
+          final match = loadedCards.where(
+            (c) => c.sansad.trim().toLowerCase() == assigned,
+          );
+          if (match.isNotEmpty) {
+            initialSansad = match.first.sansad;
+          }
+        }
+
         setState(() {
           _allCards = loadedCards;
+          _selectedSansad = initialSansad;
           _selectedKeys
             ..clear()
             ..addAll(loadedKeys);
@@ -607,7 +619,7 @@ class _UserDashboardState extends State<UserDashboard> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'User: ${widget.currentUser.userName}',
+                    '${widget.currentUser.roleDisplayLabel}: ${widget.currentUser.userName}',
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: Colors.white.withValues(alpha: 0.9),
@@ -615,6 +627,15 @@ class _UserDashboardState extends State<UserDashboard> {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
+                  if (widget.currentUser.assignedSansad.isNotEmpty)
+                    Text(
+                      'Sansad: ${widget.currentUser.assignedSansad}',
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.78),
+                        fontSize: 11.5,
+                      ),
+                    ),
                   const SizedBox(height: 8),
                   Row(
                     children: [
@@ -831,9 +852,8 @@ class _UserDashboardState extends State<UserDashboard> {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              '${livePanchayat.name} (${livePanchayat.code})'
-                              '${livePanchayat.block.isNotEmpty ? ' • ${livePanchayat.block}' : ''}'
-                              '${livePanchayat.district.isNotEmpty ? ', ${livePanchayat.district}' : ''}',
+                              '${livePanchayat.name} (${livePanchayat.code}) • ${widget.currentUser.roleDisplayLabel}'
+                              '${widget.currentUser.assignedSansad.isNotEmpty ? ' • ${widget.currentUser.assignedSansad}' : ''}',
                               style: TextStyle(
                                 fontSize: 13.5,
                                 color: Colors.grey.shade700,
@@ -1491,6 +1511,7 @@ class _UserDashboardState extends State<UserDashboard> {
                   panchayat: livePanchayat,
                   initialCards: _allCards,
                   initialQuery: _statusInitialQuery,
+                  initialVillage: widget.currentUser.assignedSansad,
                   onApplyForWorkTap: () => setState(
                       () => _section = _UserDashboardSection.applyWork),
                 );

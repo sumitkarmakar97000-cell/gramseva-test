@@ -38,6 +38,10 @@ service cloud.firestore {
         && (currentUserData().role == 'admin' || currentUserData().role == 'office_staff');
     }
 
+    function isPradhan(gpId) {
+      return belongsToGp(gpId) && currentUserData().role == 'pradhan';
+    }
+
     function isGpSubscriptionActive(gpId) {
       let gpPath = /databases/$(database)/documents/panchayats/$(gpId);
       return exists(gpPath)
@@ -59,15 +63,15 @@ service cloud.firestore {
             && currentUserData().role == 'admin'
             && isGpSubscriptionActive(currentUserData().panchayatId)
             && request.resource.data.panchayatId == currentUserData().panchayatId
-            && request.resource.data.role in ['user', 'office_staff']);
+            && request.resource.data.role in ['user', 'office_staff', 'supervisor', 'member', 'pradhan']);
 
       allow update: if isSuperAdmin()
         || (isActiveUser()
             && currentUserData().role == 'admin'
             && isGpSubscriptionActive(currentUserData().panchayatId)
             && resource.data.panchayatId == currentUserData().panchayatId
-            && resource.data.role in ['user', 'office_staff']
-            && request.resource.data.role in ['user', 'office_staff']
+            && resource.data.role in ['user', 'office_staff', 'supervisor', 'member', 'pradhan']
+            && request.resource.data.role in ['user', 'office_staff', 'supervisor', 'member', 'pradhan']
             && request.resource.data.panchayatId == resource.data.panchayatId)
         || (isActiveUser()
             && request.auth.uid == uid
@@ -152,6 +156,7 @@ service cloud.firestore {
       match /scheme_entries/{entryId} {
         allow read: if isSuperAdmin()
           || (isOfficeStaffOrAdmin(gpId) && isGpSubscriptionActive(gpId))
+          || (isPradhan(gpId) && isGpSubscriptionActive(gpId))
           || (belongsToGp(gpId)
               && isGpSubscriptionActive(gpId)
               && resource.data.submittedByUid == request.auth.uid);
@@ -174,6 +179,7 @@ service cloud.firestore {
         match /photos/{photoId} {
           allow read: if isSuperAdmin()
             || (isOfficeStaffOrAdmin(gpId) && isGpSubscriptionActive(gpId))
+            || (isPradhan(gpId) && isGpSubscriptionActive(gpId))
             || (belongsToGp(gpId)
                 && isGpSubscriptionActive(gpId)
                 && get(/databases/$(database)/documents/panchayats/$(gpId)/scheme_entries/$(entryId)).data.submittedByUid == request.auth.uid);
@@ -188,7 +194,7 @@ service cloud.firestore {
 
       match /activity_logs/{logId} {
         allow read: if isSuperAdmin()
-          || (isGpAdmin(gpId) && isGpSubscriptionActive(gpId));
+          || ((isGpAdmin(gpId) || isPradhan(gpId)) && isGpSubscriptionActive(gpId));
         allow create: if isSuperAdmin()
           || (belongsToGp(gpId) && isGpSubscriptionActive(gpId));
         allow update, delete: if isSuperAdmin();

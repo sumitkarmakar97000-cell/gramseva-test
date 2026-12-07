@@ -113,18 +113,19 @@ class AuthService {
     required String userId,
     required String userName,
     required String password,
-    String role = 'user',
+    String role = 'supervisor',
+    String assignedSansad = '',
   }) async {
     final cleanUserId = userId.trim();
     if (cleanUserId.isEmpty) {
       throw Exception('User ID খালি রাখা যাবে না।');
     }
 
-    if (role == 'user' || role == 'office_staff') {
+    if (UserModel.gpTeamRoles.contains(role)) {
       final existingUsersSnap = await _db
           .collection('users')
           .where('panchayatId', isEqualTo: panchayat.id)
-          .where('role', whereIn: ['user', 'office_staff'])
+          .where('role', whereIn: UserModel.gpTeamRoles)
           .count()
           .get();
       final currentCount = existingUsersSnap.count ?? 0;
@@ -158,6 +159,7 @@ class AuthService {
         panchayatId: panchayat.id,
         panchayatCode: panchayat.code,
         panchayatName: panchayat.name,
+        assignedSansad: assignedSansad.trim(),
         isActive: true,
         selectedCount: 0,
         isSubmitted: false,

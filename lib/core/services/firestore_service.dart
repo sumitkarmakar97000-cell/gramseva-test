@@ -152,7 +152,7 @@ class FirestoreService {
       _db
           .collection('users')
           .where('panchayatId', isEqualTo: gpId)
-          .where('role', whereIn: ['user', 'office_staff'])
+          .where('role', whereIn: UserModel.gpTeamRoles)
           .count()
           .get(),
       _selectionsRef(gpId)
@@ -386,13 +386,24 @@ class FirestoreService {
     return _db
         .collection('users')
         .where('panchayatId', isEqualTo: gpId)
-        .where('role', whereIn: ['user', 'office_staff'])
+        .where('role', whereIn: UserModel.gpTeamRoles)
         .snapshots();
   }
 
   Future<void> toggleUserStatus(String uid, bool currentStatus) async {
     await _db.collection('users').doc(uid).update({
       'isActive': !currentStatus,
+    });
+  }
+
+  Future<void> updateUserRoleAndSansad({
+    required String uid,
+    required String role,
+    required String assignedSansad,
+  }) async {
+    await _db.collection('users').doc(uid).update({
+      'role': role,
+      'assignedSansad': assignedSansad.trim(),
     });
   }
 

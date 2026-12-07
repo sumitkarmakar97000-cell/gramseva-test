@@ -1,10 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/services/auth_service.dart';
-import '../admin/admin_dashboard.dart';
-import '../super_admin/super_admin_dashboard.dart';
-import '../user/office_staff_dashboard.dart';
-import '../user/user_dashboard.dart';
-import 'subscription_blocked_screen.dart';
+import 'role_router.dart';
 
 class LoginScreen extends StatefulWidget {
   final bool initialSuperAdminMode;
@@ -68,68 +64,12 @@ class _LoginScreenState extends State<LoginScreen> {
       );
 
       if (!mounted) return;
-      final user = session.user;
-
-      if (user.isSuperAdmin) {
-        Navigator.pushAndRemoveUntil(
-          context,
-          MaterialPageRoute(
-            builder: (_) => SuperAdminDashboard(superAdmin: user),
-          ),
-          (_) => false,
-        );
-        return;
-      }
-
-      final panchayat = session.panchayat;
-      if (panchayat == null || !panchayat.isSubscriptionValid) {
-        Navigator.pushAndRemoveUntil(
-          context,
-          MaterialPageRoute(
-            builder: (_) => SubscriptionBlockedScreen(
-              user: user,
-              panchayat: panchayat,
-            ),
-          ),
-          (_) => false,
-        );
-        return;
-      }
-
-      if (user.isGpAdmin) {
-        Navigator.pushAndRemoveUntil(
-          context,
-          MaterialPageRoute(
-            builder: (_) => AdminDashboard(
-              adminUser: user,
-              panchayat: panchayat,
-            ),
-          ),
-          (_) => false,
-        );
-      } else if (user.isOfficeStaff) {
-        Navigator.pushAndRemoveUntil(
-          context,
-          MaterialPageRoute(
-            builder: (_) => OfficeStaffDashboard(
-              staffUser: user,
-              panchayat: panchayat,
-            ),
-          ),
-          (_) => false,
-        );
-      } else {
-        Navigator.pushAndRemoveUntil(
-          context,
-          MaterialPageRoute(
-            builder: (_) => UserDashboard(
-              currentUser: user,
-              panchayat: panchayat,
-            ),
-          ),
-          (_) => false,
-        );
-      }
+      navigateToRoleDashboard(
+        context,
+        user: session.user,
+        panchayat: session.panchayat,
+        clearStack: true,
+      );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(

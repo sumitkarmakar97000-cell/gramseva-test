@@ -11,11 +11,13 @@ import '../schemes/scheme_entry_form_screen.dart';
 class AdminSchemesScreen extends StatefulWidget {
   final PanchayatModel panchayat;
   final UserModel adminUser;
+  final bool readOnly;
 
   const AdminSchemesScreen({
     super.key,
     required this.panchayat,
     required this.adminUser,
+    this.readOnly = false,
   });
 
   @override
@@ -126,25 +128,31 @@ class _AdminSchemesScreenState extends State<AdminSchemesScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text('Office Scheme Portal (${widget.panchayat.code})'),
-        backgroundColor: saffronPrimary,
-        foregroundColor: Colors.white,
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: saffronPrimary,
-        foregroundColor: Colors.white,
-        onPressed: () => Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => SchemeEntryFormScreen(
-              currentUser: widget.adminUser,
-              panchayat: widget.panchayat,
-            ),
-          ),
+        title: Text(
+          widget.readOnly
+              ? 'GP Schemes Overview (${widget.panchayat.code})'
+              : 'Office Scheme Portal (${widget.panchayat.code})',
         ),
-        icon: const Icon(Icons.add),
-        label: const Text('New Scheme Entry'),
+        backgroundColor: saffronPrimary,
+        foregroundColor: Colors.white,
       ),
+      floatingActionButton: widget.readOnly
+          ? null
+          : FloatingActionButton.extended(
+              backgroundColor: saffronPrimary,
+              foregroundColor: Colors.white,
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => SchemeEntryFormScreen(
+                    currentUser: widget.adminUser,
+                    panchayat: widget.panchayat,
+                  ),
+                ),
+              ),
+              icon: const Icon(Icons.add),
+              label: const Text('New Scheme Entry'),
+            ),
       body: StreamBuilder<List<SchemeEntryModel>>(
         stream: _firestoreService.watchSchemeEntries(widget.panchayat.id),
         builder: (context, snap) {
@@ -290,28 +298,29 @@ class _AdminSchemesScreenState extends State<AdminSchemesScreen> {
                                     spacing: 8,
                                     runSpacing: 6,
                                     children: [
-                                      ElevatedButton.icon(
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: saffronPrimary,
-                                          foregroundColor: Colors.white,
-                                        ),
-                                        icon: const Icon(Icons.edit_note,
-                                            size: 18),
-                                        label: Text(isDone
-                                            ? 'Edit Q–AN'
-                                            : 'Fill Q–AN (Office)'),
-                                        onPressed: () => Navigator.push(
-                                          context,
-                                          MaterialPageRoute(
-                                            builder: (_) =>
-                                                SchemeEntryFormScreen(
-                                              currentUser: widget.adminUser,
-                                              panchayat: widget.panchayat,
-                                              existingEntry: entry,
+                                      if (!widget.readOnly)
+                                        ElevatedButton.icon(
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor: saffronPrimary,
+                                            foregroundColor: Colors.white,
+                                          ),
+                                          icon: const Icon(Icons.edit_note,
+                                              size: 18),
+                                          label: Text(isDone
+                                              ? 'Edit Q–AN'
+                                              : 'Fill Q–AN (Office)'),
+                                          onPressed: () => Navigator.push(
+                                            context,
+                                            MaterialPageRoute(
+                                              builder: (_) =>
+                                                  SchemeEntryFormScreen(
+                                                currentUser: widget.adminUser,
+                                                panchayat: widget.panchayat,
+                                                existingEntry: entry,
+                                              ),
                                             ),
                                           ),
                                         ),
-                                      ),
                                       OutlinedButton.icon(
                                         icon: const Icon(Icons.table_view,
                                             size: 18),
@@ -328,7 +337,8 @@ class _AdminSchemesScreenState extends State<AdminSchemesScreen> {
                                             ? null
                                             : () => _exportPdf(entry),
                                       ),
-                                      if (widget.adminUser.isGpAdmin)
+                                      if (!widget.readOnly &&
+                                          widget.adminUser.isGpAdmin)
                                         IconButton(
                                           icon: const Icon(Icons.delete,
                                               color: Colors.red),
