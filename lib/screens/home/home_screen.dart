@@ -182,6 +182,13 @@ class HomeScreen extends StatelessWidget {
                               builder: (context, constraints) {
                                 final services = [
                                   const _PlatformServiceItem(
+                                    icon: Icons.campaign_outlined,
+                                    accentColor: Color(0xFF7C3AED),
+                                    title: 'Public Information & Notice Board',
+                                    subtitle:
+                                        'গ্রাম পঞ্চায়েতের জরুরি বিজ্ঞপ্তি, সাধারণ তথ্য ও সরকারি ঘোষণা দেখুন।',
+                                  ),
+                                  const _PlatformServiceItem(
                                     icon: Icons.work_outline,
                                     accentColor: greenAccent,
                                     title: 'Apply for Work',
@@ -204,25 +211,38 @@ class HomeScreen extends StatelessWidget {
                                   ),
                                 ];
 
-                                if (constraints.maxWidth >= 680) {
-                                  return IntrinsicHeight(
-                                    child: Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      children: [
-                                        for (var i = 0;
-                                            i < services.length;
-                                            i++) ...[
-                                          if (i > 0) const SizedBox(width: 14),
-                                          Expanded(
-                                            child: _buildServiceCard(
-                                              context,
-                                              services[i],
-                                            ),
+                                if (constraints.maxWidth >= 600) {
+                                  return Column(
+                                    children: [
+                                      for (var row = 0;
+                                          row < services.length;
+                                          row += 2) ...[
+                                        if (row > 0) const SizedBox(height: 14),
+                                        IntrinsicHeight(
+                                          child: Row(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.stretch,
+                                            children: [
+                                              Expanded(
+                                                child: _buildServiceCard(
+                                                  context,
+                                                  services[row],
+                                                ),
+                                              ),
+                                              const SizedBox(width: 14),
+                                              Expanded(
+                                                child: row + 1 < services.length
+                                                    ? _buildServiceCard(
+                                                        context,
+                                                        services[row + 1],
+                                                      )
+                                                    : const SizedBox.shrink(),
+                                              ),
+                                            ],
                                           ),
-                                        ],
+                                        ),
                                       ],
-                                    ),
+                                    ],
                                   );
                                 }
 
