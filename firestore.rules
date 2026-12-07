@@ -96,6 +96,13 @@ service cloud.firestore {
           || (isGpAdmin(gpId) && isGpSubscriptionActive(gpId));
       }
 
+      match /job_card_status_chunks/{chunkId} {
+        allow read: if isSuperAdmin()
+          || (belongsToGp(gpId) && isGpSubscriptionActive(gpId));
+        allow write: if isSuperAdmin()
+          || (isGpAdmin(gpId) && isGpSubscriptionActive(gpId));
+      }
+
       match /selections/{selId} {
         allow read: if isSuperAdmin()
           || (belongsToGp(gpId) && isGpSubscriptionActive(gpId));

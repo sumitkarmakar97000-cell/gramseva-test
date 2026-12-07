@@ -13,6 +13,7 @@ import 'admin_schemes_screen.dart';
 import 'demand_batches_screen.dart';
 import 'excel_upload_screen.dart';
 import 'job_card_manage.dart';
+import 'job_card_status_upload_screen.dart';
 import 'user_management.dart';
 
 class AdminDashboard extends StatefulWidget {
@@ -438,6 +439,22 @@ class _AdminDashboardState extends State<AdminDashboard> {
                     );
                     _refreshCounts(liveGp.effectiveBatchId);
                   },
+                ),
+                _MenuTile(
+                  title: 'Upload Job Card Status Excel (.xlsx)',
+                  subtitle:
+                      '৯-কলাম Status Register (e-KYC, Deleted, Caste, Household) আপলোড ও রিপ্লেস করুন',
+                  icon: Icons.fact_check,
+                  color: const Color(0xFF0284C7),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => JobCardStatusUploadScreen(
+                        panchayat: liveGp,
+                        adminUser: widget.adminUser,
+                      ),
+                    ),
+                  ),
                 ),
                 _MenuTile(
                   title: 'VB-G RAM G Scheme Portal (54-Col)',

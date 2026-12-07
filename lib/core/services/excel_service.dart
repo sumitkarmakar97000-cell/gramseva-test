@@ -1,6 +1,7 @@
 import 'package:excel/excel.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:intl/intl.dart';
+import '../models/job_card_status_model.dart';
 import '../models/scheme_entry_model.dart';
 import '../models/scheme_model.dart';
 import '../models/selection_model.dart';
@@ -13,7 +14,333 @@ export 'file_saver_stub.dart'
     if (dart.library.io) 'file_saver_io.dart'
     show SavedFileResult, openSavedFile, shareSavedFile, readFileBytesFromPath;
 
+class StatusExcelParseResult {
+  final List<JobCardStatusEntry> entries;
+  final String fileName;
+  final List<String> villages;
+  final Map<String, int> statusCounts;
+  final int totalHouseholds;
+  final bool hasAadhaarSheet;
+
+  const StatusExcelParseResult({
+    required this.entries,
+    required this.fileName,
+    required this.villages,
+    required this.statusCounts,
+    required this.totalHouseholds,
+    required this.hasAadhaarSheet,
+  });
+}
+
 class ExcelService {
+  String _cellText(List<Data?> row, int idx) {
+    if (idx < 0 || idx >= row.length) return '';
+    return row[idx]?.value?.toString().trim() ?? '';
+  }
+
+  String _cleanSerialNumber(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.endsWith('.0')) {
+      final withoutDot = trimmed.substring(0, trimmed.length - 2);
+      if (int.tryParse(withoutDot) != null) return withoutDot;
+    }
+    return trimmed;
+  }
+
+  String _formatIssueDate(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+
+    final numeric = double.tryParse(trimmed);
+    if (numeric != null && numeric >= 10000 && numeric <= 80000) {
+      final dt = DateTime(1899, 12, 30).add(Duration(days: numeric.round()));
+      return DateFormat('dd/MM/yyyy').format(dt);
+    }
+
+    final parsed = DateTime.tryParse(trimmed);
+    if (parsed != null) {
+      return DateFormat('dd/MM/yyyy').format(parsed);
+    }
+
+    return trimmed;
+  }
+
+  Future<StatusExcelParseResult?> pickAndParseJobCardStatusExcel({
+    void Function(String status)? onProgress,
+  }) async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['xlsx'],
+      withData: true,
+    );
+
+    if (result == null || result.files.isEmpty) {
+      return null;
+    }
+
+    final pickedFile = result.files.first;
+    final fileName = pickedFile.name;
+    onProgress?.call('Excel ফাইল মেমোরিতে লোড হচ্ছে...');
+    await Future.delayed(const Duration(milliseconds: 50));
+
+    final bytes =
+        pickedFile.bytes ?? await readFileBytesFromPath(pickedFile.path);
+    if (bytes == null) {
+      throw Exception('Excel ফাইলটি পড়া যায়নি।');
+    }
+
+    onProgress?.call('Excel ডেটা ডিকোড হচ্ছে (বড় ফাইলে কয়েক সেকেন্ড লাগতে পারে)...');
+    await Future.delayed(const Duration(milliseconds: 50));
+
+    final excel = Excel.decodeBytes(bytes);
+    if (excel.tables.isEmpty) {
+      throw Exception('Excel ফাইলে কোনো Worksheet পাওয়া যায়নি।');
+    }
+
+    // Locate main Status Register sheet and optional Aadhaar/ABPS sheet
+    String? statusSheetName;
+    String? aadhaarSheetName;
+
+    for (final name in excel.tables.keys) {
+      final sheet = excel.tables[name];
+      if (sheet == null || sheet.maxRows == 0) continue;
+      final scanLimit = sheet.maxRows < 5 ? sheet.maxRows : 5;
+      for (int r = 0; r < scanLimit; r++) {
+        final rowJoined = sheet.rows[r]
+            .map((c) => c?.value?.toString().toLowerCase() ?? '')
+            .join(' ');
+        if (statusSheetName == null &&
+            rowJoined.contains('job card') &&
+            (rowJoined.contains('status') ||
+                rowJoined.contains('head of household'))) {
+          statusSheetName = name;
+          break;
+        }
+        if (aadhaarSheetName == null &&
+            rowJoined.contains('job card') &&
+            (rowJoined.contains('aadhaar') || rowJoined.contains('abps'))) {
+          aadhaarSheetName = name;
+          break;
+        }
+      }
+    }
+
+    statusSheetName ??= excel.tables.keys.first;
+
+    // Parse optional Sheet2 (Aadhaar Seeded & ABPS Enabled)
+    final Map<String, ({String aadhaar, String abps})> aadhaarMap = {};
+    if (aadhaarSheetName != null && aadhaarSheetName != statusSheetName) {
+      final sheet2 = excel.tables[aadhaarSheetName];
+      if (sheet2 != null) {
+        int colJc = 1;
+        int colName = 3;
+        int colAadhaar = 6;
+        int colAbps = 8;
+        int headerRow2 = 0;
+
+        final scanLimit = sheet2.maxRows < 5 ? sheet2.maxRows : 5;
+        for (int r = 0; r < scanLimit; r++) {
+          final row = sheet2.rows[r];
+          bool foundJc = false;
+          for (int c = 0; c < row.length; c++) {
+            final h = _cellText(row, c).toLowerCase();
+            if (h.contains('job card')) {
+              colJc = c;
+              foundJc = true;
+            } else if (h.contains('applicant')) {
+              colName = c;
+            } else if (h.contains('aadhaar')) {
+              colAadhaar = c;
+            } else if (h.contains('abps')) {
+              colAbps = c;
+            }
+          }
+          if (foundJc) {
+            headerRow2 = r;
+            break;
+          }
+        }
+
+        for (int r = headerRow2 + 1; r < sheet2.maxRows; r++) {
+          final row = sheet2.rows[r];
+          final jc = _cellText(row, colJc);
+          final name = _cellText(row, colName);
+          if (jc.isEmpty || name.isEmpty) continue;
+          final aadhaar = _cellText(row, colAadhaar);
+          final abps = _cellText(row, colAbps);
+          final key = '${jc.toLowerCase()}||${name.toLowerCase()}';
+          aadhaarMap[key] = (aadhaar: aadhaar, abps: abps);
+
+          if (r % 1500 == 0) {
+            onProgress?.call('Aadhaar/ABPS তথ্য পড়া হচ্ছে ($r/${sheet2.maxRows})...');
+            await Future.delayed(Duration.zero);
+          }
+        }
+      }
+    }
+
+    final mainSheet = excel.tables[statusSheetName];
+    if (mainSheet == null) {
+      throw Exception('Status Register sheet পাওয়া যায়নি।');
+    }
+
+    // Detect column mapping from header row
+    int headerRowIdx = 0;
+    int colSNo = 0;
+    int colHead = 1;
+    int colCaste = 2;
+    int colApplicant = 3;
+    int colFatherHusband = 4;
+    int colGender = 5;
+    int colJobCard = 6;
+    int colIssueDate = 7;
+    int colStatus = 8;
+
+    final headerScanLimit = mainSheet.maxRows < 10 ? mainSheet.maxRows : 10;
+    for (int r = 0; r < headerScanLimit; r++) {
+      final row = mainSheet.rows[r];
+      bool foundJc = false;
+      bool foundName = false;
+      for (int c = 0; c < row.length; c++) {
+        final h = _cellText(row, c).toLowerCase();
+        if (h.isEmpty) continue;
+        if (h.contains('s.no') || h == 'sl' || h.contains('sl.')) {
+          colSNo = c;
+        } else if (h.contains('head')) {
+          colHead = c;
+        } else if (h.contains('caste')) {
+          colCaste = c;
+        } else if (h.contains('applicant')) {
+          colApplicant = c;
+          foundName = true;
+        } else if (h.contains('father') || h.contains('husband')) {
+          colFatherHusband = c;
+        } else if (h.contains('gender') || h == 'sex') {
+          colGender = c;
+        } else if (h.contains('job card')) {
+          colJobCard = c;
+          foundJc = true;
+        } else if (h.contains('issue date') || h.contains('date')) {
+          colIssueDate = c;
+        } else if (h.contains('status')) {
+          colStatus = c;
+        }
+      }
+      if (foundJc && foundName) {
+        headerRowIdx = r;
+        break;
+      }
+    }
+
+    final entries = <JobCardStatusEntry>[];
+    final villagesSet = <String>{};
+    final householdsSet = <String>{};
+    final statusCounts = <String, int>{};
+
+    String currentVillage = '';
+    String lastJobCard = '';
+    String lastHead = '';
+    String lastCaste = '';
+
+    for (int r = headerRowIdx + 1; r < mainSheet.maxRows; r++) {
+      final row = mainSheet.rows[r];
+      if (row.isEmpty) continue;
+
+      final firstCol = _cellText(row, 0);
+      final firstColLower = firstCol.toLowerCase();
+      if (firstColLower.startsWith('village')) {
+        final colonIdx = firstCol.indexOf(':');
+        final parsedVillage = colonIdx >= 0
+            ? firstCol.substring(colonIdx + 1).trim()
+            : firstCol.trim();
+        if (parsedVillage.isNotEmpty) {
+          currentVillage = parsedVillage;
+          villagesSet.add(currentVillage);
+        }
+        continue;
+      }
+
+      final jobCardNumber = _cellText(row, colJobCard);
+      final applicantName = _cellText(row, colApplicant);
+
+      if (jobCardNumber.isEmpty || applicantName.isEmpty) continue;
+      // Skip column index rows like 1.0 | 2.0 | ... | 9.0 | 10.0 | 11.0
+      if (double.tryParse(jobCardNumber) != null ||
+          double.tryParse(applicantName) != null) {
+        continue;
+      }
+      if (jobCardNumber.toLowerCase().contains('job card') ||
+          applicantName.toLowerCase() == 'name of applicant') {
+        continue;
+      }
+
+      var head = _cellText(row, colHead);
+      var caste = _cellText(row, colCaste);
+      final fatherOrHusband = _cellText(row, colFatherHusband);
+      final gender = _cellText(row, colGender);
+      final sNo = _cleanSerialNumber(_cellText(row, colSNo));
+      final issueDate = _formatIssueDate(_cellText(row, colIssueDate));
+      final status = _cellText(row, colStatus);
+
+      // Carry forward household head & caste for subsequent members on same job card
+      if (jobCardNumber.toLowerCase() == lastJobCard.toLowerCase()) {
+        if (head.isEmpty) {
+          head = lastHead;
+        } else {
+          lastHead = head;
+        }
+        if (caste.isEmpty) {
+          caste = lastCaste;
+        } else {
+          lastCaste = caste;
+        }
+      } else {
+        lastJobCard = jobCardNumber;
+        lastHead = head;
+        lastCaste = caste;
+      }
+
+      final lookupKey =
+          '${jobCardNumber.toLowerCase()}||${applicantName.toLowerCase()}';
+      final cleanName = applicantName.replaceAll('*', '').trim();
+      final fallbackKey =
+          '${jobCardNumber.toLowerCase()}||${cleanName.toLowerCase()}';
+      final extra = aadhaarMap[lookupKey] ?? aadhaarMap[fallbackKey];
+
+      householdsSet.add(jobCardNumber.toLowerCase());
+      final statusKey = status.isEmpty ? 'Unknown' : status;
+      statusCounts[statusKey] = (statusCounts[statusKey] ?? 0) + 1;
+
+      entries.add(JobCardStatusEntry(
+        sNo: sNo,
+        village: currentVillage,
+        headOfHousehold: head,
+        caste: caste,
+        applicantName: applicantName,
+        fatherOrHusbandName: fatherOrHusband,
+        gender: gender,
+        jobCardNumber: jobCardNumber,
+        issueDate: issueDate,
+        status: status,
+        aadhaarSeeded: extra?.aadhaar ?? '',
+        abpsEnabled: extra?.abps ?? '',
+      ));
+
+      if (r % 1500 == 0) {
+        onProgress?.call('রেকর্ড প্রসেস হচ্ছে ($r/${mainSheet.maxRows})...');
+        await Future.delayed(Duration.zero);
+      }
+    }
+
+    return StatusExcelParseResult(
+      entries: entries,
+      fileName: fileName,
+      villages: villagesSet.toList(),
+      statusCounts: statusCounts,
+      totalHouseholds: householdsSet.length,
+      hasAadhaarSheet: aadhaarMap.isNotEmpty,
+    );
+  }
   Future<List<Map<String, String>>> pickAndParseMasterExcel() async {
     final result = await FilePicker.platform.pickFiles(
       type: FileType.custom,

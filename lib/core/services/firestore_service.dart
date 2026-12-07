@@ -4,11 +4,23 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/activity_log_model.dart';
 import '../models/demand_batch_model.dart';
 import '../models/job_card_model.dart';
+import '../models/job_card_status_model.dart';
 import '../models/panchayat_model.dart';
 import '../models/scheme_entry_model.dart';
 import '../models/scheme_model.dart';
 import '../models/selection_model.dart';
 import '../models/user_model.dart';
+import 'excel_service.dart' show StatusExcelParseResult;
+
+class JobCardStatusRegisterData {
+  final JobCardStatusMeta? meta;
+  final List<JobCardStatusEntry> entries;
+
+  const JobCardStatusRegisterData({
+    required this.meta,
+    required this.entries,
+  });
+}
 
 class AdminSummaryCounts {
   final int jobCardsCount;
@@ -50,6 +62,11 @@ class FirestoreService {
 
   CollectionReference<Map<String, dynamic>> _logsRef(String gpId) =>
       _gpDoc(gpId).collection('activity_logs');
+
+  CollectionReference<Map<String, dynamic>> _statusChunksRef(String gpId) =>
+      _gpDoc(gpId).collection('job_card_status_chunks');
+
+  static final Map<String, JobCardStatusRegisterData> _statusMemoryCache = {};
 
   String normalizeDocId(String jobCardNumber, [String name = '']) {
     final cleanCard = jobCardNumber.trim().replaceAll('/', '_');
@@ -773,5 +790,201 @@ class FirestoreService {
         .map((snap) => snap.docs
             .map((d) => ActivityLogModel.fromMap(d.data(), d.id))
             .toList());
+  }
+
+  // -------------------- Job Card Status Register (Chunked 9-Col) --------------------
+
+  String _chunkDocId(int index) =>
+      'chunk_${index.toString().padLeft(4, '0')}';
+
+  Future<JobCardStatusMeta?> fetchJobCardStatusMeta(String gpId) async {
+    final doc = await _statusChunksRef(gpId).doc('meta').get();
+    if (!doc.exists || doc.data() == null) return null;
+    return JobCardStatusMeta.fromMap(doc.data()!);
+  }
+
+  Future<JobCardStatusRegisterData> fetchJobCardStatusRegister(
+    String gpId, {
+    bool forceRefresh = false,
+  }) async {
+    final meta = await fetchJobCardStatusMeta(gpId);
+    if (meta == null || meta.totalRecords == 0) {
+      _statusMemoryCache.remove(gpId);
+      return const JobCardStatusRegisterData(meta: null, entries: []);
+    }
+
+    final cached = _statusMemoryCache[gpId];
+    if (!forceRefresh &&
+        cached != null &&
+        cached.meta?.version == meta.version &&
+        cached.entries.isNotEmpty) {
+      return cached;
+    }
+
+    final snap = await _statusChunksRef(gpId).get();
+    final chunkDocs = snap.docs
+        .where((d) => d.id.startsWith('chunk_'))
+        .toList()
+      ..sort((a, b) {
+        final ai = (a.data()['index'] as num?)?.toInt() ?? 0;
+        final bi = (b.data()['index'] as num?)?.toInt() ?? 0;
+        return ai.compareTo(bi);
+      });
+
+    final entries = <JobCardStatusEntry>[];
+    for (final doc in chunkDocs) {
+      final data = doc.data();
+      final docVer = (data['version'] as num?)?.toInt();
+      if (docVer != null && docVer != meta.version) continue;
+      final items = data['items'];
+      if (items is List) {
+        for (final raw in items) {
+          if (raw is Map) {
+            entries.add(
+              JobCardStatusEntry.fromCompactMap(Map<String, dynamic>.from(raw)),
+            );
+          }
+        }
+      }
+    }
+
+    final result = JobCardStatusRegisterData(meta: meta, entries: entries);
+    _statusMemoryCache[gpId] = result;
+    return result;
+  }
+
+  Future<JobCardStatusMeta> uploadJobCardStatusRegister({
+    required String gpId,
+    required StatusExcelParseResult parsed,
+    required UserModel actor,
+    required void Function(double progress, String label) onProgress,
+  }) async {
+    if (parsed.entries.isEmpty) {
+      throw Exception('আপলোড করার মতো কোনো বৈধ রেকর্ড পাওয়া যায়নি।');
+    }
+
+    onProgress(0.02, 'পুরনো স্ট্যাটাস রেজিস্টার পরীক্ষা করা হচ্ছে...');
+    final existingMeta = await fetchJobCardStatusMeta(gpId);
+    final nextVersion = (existingMeta?.version ?? 0) + 1;
+
+    final existingSnap = await _statusChunksRef(gpId).get();
+    final existingChunkIds = existingSnap.docs
+        .where((d) => d.id.startsWith('chunk_'))
+        .map((d) => d.id)
+        .toSet();
+
+    const int recordsPerChunk = 800;
+    const int chunksPerBatch = 8;
+
+    final totalEntries = parsed.entries.length;
+    final totalChunks = (totalEntries / recordsPerChunk).ceil();
+    final newChunkIds = <String>{};
+
+    for (int chunkStart = 0;
+        chunkStart < totalChunks;
+        chunkStart += chunksPerBatch) {
+      final chunkEnd = (chunkStart + chunksPerBatch < totalChunks)
+          ? chunkStart + chunksPerBatch
+          : totalChunks;
+
+      final batch = _db.batch();
+      for (int c = chunkStart; c < chunkEnd; c++) {
+        final startIdx = c * recordsPerChunk;
+        final endIdx = (startIdx + recordsPerChunk < totalEntries)
+            ? startIdx + recordsPerChunk
+            : totalEntries;
+
+        final chunkItems = parsed.entries
+            .sublist(startIdx, endIdx)
+            .map((e) => e.toCompactMap())
+            .toList();
+
+        final docId = _chunkDocId(c);
+        newChunkIds.add(docId);
+        batch.set(_statusChunksRef(gpId).doc(docId), {
+          'index': c,
+          'version': nextVersion,
+          'count': chunkItems.length,
+          'items': chunkItems,
+        });
+      }
+
+      onProgress(
+        chunkEnd / (totalChunks + 1),
+        'ডেটাবেসে আপলোড হচ্ছে ($chunkEnd/$totalChunks অংশ)...',
+      );
+      await batch.commit();
+    }
+
+    // Delete any leftover chunks from a larger previous upload & write meta
+    final leftoverIds = existingChunkIds.difference(newChunkIds).toList();
+    const int maxDeletePerBatch = 400;
+    for (int i = 0; i < leftoverIds.length; i += maxDeletePerBatch) {
+      final end = (i + maxDeletePerBatch < leftoverIds.length)
+          ? i + maxDeletePerBatch
+          : leftoverIds.length;
+      final delBatch = _db.batch();
+      for (int j = i; j < end; j++) {
+        delBatch.delete(_statusChunksRef(gpId).doc(leftoverIds[j]));
+      }
+      await delBatch.commit();
+    }
+
+    final newMeta = JobCardStatusMeta(
+      totalRecords: totalEntries,
+      totalHouseholds: parsed.totalHouseholds,
+      chunkCount: totalChunks,
+      version: nextVersion,
+      fileName: parsed.fileName,
+      uploadedBy: '${actor.userName} (${actor.userId})',
+      uploadedAt: DateTime.now(),
+      statusCounts: parsed.statusCounts,
+      villages: parsed.villages,
+      hasAadhaarSheet: parsed.hasAadhaarSheet,
+    );
+
+    await _statusChunksRef(gpId).doc('meta').set(newMeta.toMap());
+    onProgress(1.0, 'আপলোড সম্পন্ন!');
+
+    _statusMemoryCache[gpId] = JobCardStatusRegisterData(
+      meta: newMeta,
+      entries: parsed.entries,
+    );
+
+    await logActivity(
+      gpId,
+      'Job Card Status Excel Uploaded',
+      '${parsed.fileName}: $totalEntries টি রেকর্ড (${parsed.totalHouseholds} টি Job Card) আপলোড ও রিপ্লেস হয়েছে।',
+      actor,
+    );
+
+    return newMeta;
+  }
+
+  Future<void> clearJobCardStatusRegister(
+    String gpId, {
+    UserModel? actor,
+  }) async {
+    const int batchSize = 400;
+    int deleted = 0;
+    while (true) {
+      final snap = await _statusChunksRef(gpId).limit(batchSize).get();
+      if (snap.docs.isEmpty) break;
+      final batch = _db.batch();
+      for (final doc in snap.docs) {
+        batch.delete(doc.reference);
+        deleted++;
+      }
+      await batch.commit();
+    }
+    _statusMemoryCache.remove(gpId);
+    if (actor != null) {
+      await logActivity(
+        gpId,
+        'Job Card Status Data Cleared',
+        '$deleted টি Status Chunk ডকুমেন্ট মুছে ফেলা হয়েছে।',
+        actor,
+      );
+    }
   }
 }
