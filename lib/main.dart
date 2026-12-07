@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'firebase_options.dart';
 import 'screens/auth/splash_screen.dart';
@@ -12,11 +13,11 @@ void main() async {
 
   try {
     FirebaseFirestore.instance.settings = const Settings(
-      persistenceEnabled: true,
+      persistenceEnabled: !kIsWeb,
       cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
     );
   } catch (_) {
-    // Web multi-tab or unsupported browser storage fallback
+    // Fallback if storage is unavailable
   }
 
   runApp(const GramSevaApp());
