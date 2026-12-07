@@ -5,6 +5,7 @@ import '../models/activity_log_model.dart';
 import '../models/demand_batch_model.dart';
 import '../models/job_card_model.dart';
 import '../models/panchayat_model.dart';
+import '../models/scheme_entry_model.dart';
 import '../models/scheme_model.dart';
 import '../models/selection_model.dart';
 import '../models/user_model.dart';
@@ -43,6 +44,9 @@ class FirestoreService {
 
   CollectionReference<Map<String, dynamic>> _applicationsRef(String gpId) =>
       _gpDoc(gpId).collection('scheme_applications');
+
+  CollectionReference<Map<String, dynamic>> _schemeEntriesRef(String gpId) =>
+      _gpDoc(gpId).collection('scheme_entries');
 
   CollectionReference<Map<String, dynamic>> _logsRef(String gpId) =>
       _gpDoc(gpId).collection('activity_logs');
@@ -131,15 +135,15 @@ class FirestoreService {
       _db
           .collection('users')
           .where('panchayatId', isEqualTo: gpId)
-          .where('role', isEqualTo: 'user')
+          .where('role', whereIn: ['user', 'office_staff'])
           .count()
           .get(),
       _selectionsRef(gpId)
           .where('batchId', isEqualTo: activeBatchId)
           .count()
           .get(),
-      _applicationsRef(gpId)
-          .where('status', isEqualTo: 'pending')
+      _schemeEntriesRef(gpId)
+          .where('status', isEqualTo: 'submitted_by_user')
           .count()
           .get(),
     ]);
@@ -365,7 +369,7 @@ class FirestoreService {
     return _db
         .collection('users')
         .where('panchayatId', isEqualTo: gpId)
-        .where('role', isEqualTo: 'user')
+        .where('role', whereIn: ['user', 'office_staff'])
         .snapshots();
   }
 
@@ -638,6 +642,97 @@ class FirestoreService {
       'Application ID: $appId',
       actor,
     );
+  }
+
+  // -------------------- VB-G RAM G Scheme Entries (54-col + Photos) --------------------
+
+  Stream<List<SchemeEntryModel>> watchSchemeEntries(
+    String gpId, {
+    String? submittedByUid,
+  }) {
+    Query<Map<String, dynamic>> q = _schemeEntriesRef(gpId);
+    if (submittedByUid != null) {
+      q = q.where('submittedByUid', isEqualTo: submittedByUid);
+    }
+    return q.snapshots().map((snap) {
+      final list = snap.docs
+          .map((d) => SchemeEntryModel.fromMap(d.data(), d.id))
+          .toList();
+      list.sort((a, b) => (b.updatedAt ?? b.createdAt ?? DateTime(2000))
+          .compareTo(a.updatedAt ?? a.createdAt ?? DateTime(2000)));
+      return list;
+    });
+  }
+
+  Future<List<SchemePhotoItem>> fetchSchemeEntryPhotos(
+    String gpId,
+    String entryId,
+  ) async {
+    final snap =
+        await _schemeEntriesRef(gpId).doc(entryId).collection('photos').get();
+    final photos = <SchemePhotoItem>[];
+    for (int i = 0; i < snap.docs.length; i++) {
+      final doc = snap.docs[i];
+      photos.add(SchemePhotoItem.fromMap(doc.data(), i));
+    }
+    photos.sort((a, b) => a.index.compareTo(b.index));
+    return photos;
+  }
+
+  Future<String> saveSchemeEntry({
+    required String gpId,
+    required SchemeEntryModel entry,
+    required List<SchemePhotoItem> photos,
+    required UserModel actor,
+  }) async {
+    final isNew = entry.id.isEmpty;
+    final docRef =
+        isNew ? _schemeEntriesRef(gpId).doc() : _schemeEntriesRef(gpId).doc(entry.id);
+
+    await docRef.set(entry.toMap(isNew: isNew), SetOptions(merge: true));
+
+    final photosRef = docRef.collection('photos');
+    final existingPhotos = await photosRef.get();
+    final batch = _db.batch();
+    for (final d in existingPhotos.docs) {
+      batch.delete(d.reference);
+    }
+    for (int i = 0; i < photos.length; i++) {
+      final item = SchemePhotoItem(
+        index: i,
+        lat: photos[i].lat,
+        lng: photos[i].lng,
+        base64Jpg: photos[i].base64Jpg,
+      );
+      batch.set(photosRef.doc('photo_$i'), item.toMap());
+    }
+    await batch.commit();
+
+    await logActivity(
+      gpId,
+      isNew ? 'Scheme Entry Submitted' : 'Scheme Entry Updated',
+      '${entry.schemeName} (${photos.length} photos)',
+      actor,
+    );
+
+    return docRef.id;
+  }
+
+  Future<void> deleteSchemeEntry(
+    String gpId,
+    String entryId,
+    UserModel actor,
+  ) async {
+    final photosSnap =
+        await _schemeEntriesRef(gpId).doc(entryId).collection('photos').get();
+    final batch = _db.batch();
+    for (final d in photosSnap.docs) {
+      batch.delete(d.reference);
+    }
+    batch.delete(_schemeEntriesRef(gpId).doc(entryId));
+    await batch.commit();
+
+    await logActivity(gpId, 'Scheme Entry Deleted', 'ID: $entryId', actor);
   }
 
   // -------------------- Activity Logs --------------------

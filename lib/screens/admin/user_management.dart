@@ -21,6 +21,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
     final userIdCtrl = TextEditingController();
     final nameCtrl = TextEditingController();
     final passCtrl = TextEditingController();
+    String selectedRole = 'user';
     bool isCreating = false;
 
     showDialog(
@@ -28,13 +29,31 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('নতুন Staff User তৈরি করুন'),
+          title: const Text('নতুন User / Office Staff তৈরি করুন'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
                 'GP Code: ${widget.panchayat.code} (লগইনে এই GP Code লাগবে)',
                 style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+              ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                initialValue: selectedRole,
+                decoration: const InputDecoration(labelText: 'User Role'),
+                items: const [
+                  DropdownMenuItem(
+                    value: 'user',
+                    child: Text('Field User (Work + Scheme PDF)'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'office_staff',
+                    child: Text('Office Staff (Q–AN Entry + Excel)'),
+                  ),
+                ],
+                onChanged: (val) {
+                  if (val != null) setDialogState(() => selectedRole = val);
+                },
               ),
               const SizedBox(height: 8),
               TextField(
@@ -81,6 +100,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                           userId: userIdCtrl.text,
                           userName: nameCtrl.text,
                           password: passCtrl.text,
+                          role: selectedRole,
                         );
                         if (!ctx.mounted) return;
                         Navigator.pop(ctx);
@@ -183,7 +203,8 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                                     fontWeight: FontWeight.bold),
                               ),
                               subtitle: Text(
-                                  'Selected Job Cards: ${user.selectedCount} টি'),
+                                '${user.isOfficeStaff ? "Office Staff (Q–AN + Excel)" : "Field User"} • Job Cards: ${user.selectedCount} টি',
+                              ),
                               trailing: Switch(
                                 value: user.isActive,
                                 activeThumbColor: Colors.green,

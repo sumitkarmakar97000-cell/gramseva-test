@@ -29,6 +29,9 @@ class UserModel {
 
   bool get isSuperAdmin => role == 'super_admin';
   bool get isGpAdmin => role == 'admin';
+  bool get isOfficeStaff => role == 'office_staff';
+  bool get canManageOfficeSchemes =>
+      role == 'admin' || role == 'office_staff';
 
   factory UserModel.fromMap(Map<String, dynamic> map, String docId) {
     return UserModel(

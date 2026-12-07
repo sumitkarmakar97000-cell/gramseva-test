@@ -120,11 +120,11 @@ class AuthService {
       throw Exception('User ID খালি রাখা যাবে না।');
     }
 
-    if (role == 'user') {
+    if (role == 'user' || role == 'office_staff') {
       final existingUsersSnap = await _db
           .collection('users')
           .where('panchayatId', isEqualTo: panchayat.id)
-          .where('role', isEqualTo: 'user')
+          .where('role', whereIn: ['user', 'office_staff'])
           .count()
           .get();
       final currentCount = existingUsersSnap.count ?? 0;

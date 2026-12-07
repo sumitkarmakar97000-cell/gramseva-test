@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../core/models/panchayat_model.dart';
-import '../../core/models/scheme_model.dart';
+import '../../core/models/scheme_entry_model.dart';
 import '../../core/models/user_model.dart';
 import '../../core/services/excel_service.dart';
 import '../../core/services/firestore_service.dart';
+import '../../core/services/pdf_service.dart';
+import '../schemes/scheme_entry_form_screen.dart';
 
 class AdminSchemesScreen extends StatefulWidget {
   final PanchayatModel panchayat;
@@ -23,368 +25,295 @@ class AdminSchemesScreen extends StatefulWidget {
 class _AdminSchemesScreenState extends State<AdminSchemesScreen> {
   final FirestoreService _firestoreService = FirestoreService();
   final ExcelService _excelService = ExcelService();
-  String _appStatusFilter = 'all';
+  final PdfService _pdfService = PdfService();
+  String _statusFilter = 'all';
+  bool _exporting = false;
 
-  void _showCreateSchemeDialog() {
-    final titleCtrl = TextEditingController();
-    final descCtrl = TextEditingController();
-    bool saving = false;
-
-    showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('নতুন সরকারি প্রকল্প / Survey যোগ করুন'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: titleCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Scheme Title (যেমন: Banglar Bari Survey)',
-                ),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: descCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'বিবরণ / নির্দেশিকা (Optional)',
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: saving ? null : () => Navigator.pop(ctx),
-              child: const Text('বাতিল'),
-            ),
-            ElevatedButton(
-              onPressed: saving
-                  ? null
-                  : () async {
-                      if (titleCtrl.text.trim().isEmpty) return;
-                      setDialogState(() => saving = true);
-                      try {
-                        await _firestoreService.createScheme(
-                          widget.panchayat.id,
-                          titleCtrl.text,
-                          descCtrl.text,
-                          widget.adminUser,
-                        );
-                        if (!ctx.mounted) return;
-                        Navigator.pop(ctx);
-                      } catch (e) {
-                        setDialogState(() => saving = false);
-                        if (!mounted) return;
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('Error: $e')),
-                        );
-                      }
-                    },
-              child: const Text('তৈরি করুন'),
-            ),
-          ],
+  Future<void> _exportExcel(List<SchemeEntryModel> list) async {
+    if (list.isEmpty || _exporting) return;
+    setState(() => _exporting = true);
+    try {
+      final res = await _excelService.generateSchemeEntriesExcel(
+        filePrefix: widget.panchayat.code,
+        entries: list,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Colors.green.shade700,
+          content: Text(res.isWebDownload
+              ? '${list.length} টি Scheme-এর Excel (A–BB) ডাউনলোড হয়েছে!'
+              : 'Excel সেভ হয়েছে: ${res.path}'),
         ),
-      ),
-    );
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(backgroundColor: Colors.red, content: Text('Excel Error: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
+  Future<void> _exportPdf(SchemeEntryModel entry) async {
+    if (_exporting) return;
+    setState(() => _exporting = true);
+    try {
+      final photos = await _firestoreService.fetchSchemeEntryPhotos(
+        widget.panchayat.id,
+        entry.id,
+      );
+      final res = await _pdfService.generateSchemeEntryPdf(
+        panchayat: widget.panchayat,
+        entry: entry,
+        photos: photos,
+        includeOfficeFields: true,
+        filePrefix: '${widget.panchayat.code}_OFFICE',
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Colors.green.shade700,
+          content: Text(res.isWebDownload
+              ? 'Scheme PDF ডাউনলোড হয়েছে: ${res.fileName}'
+              : 'Scheme PDF সেভ হয়েছে: ${res.path}'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(backgroundColor: Colors.red, content: Text('PDF Error: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     const saffronPrimary = Color(0xFFE65100);
 
-    return DefaultTabController(
-      length: 2,
-      child: Scaffold(
-        appBar: AppBar(
-          title: Text('Scheme Applications (${widget.panchayat.code})'),
-          backgroundColor: saffronPrimary,
-          foregroundColor: Colors.white,
-          bottom: const TabBar(
-            labelColor: Colors.white,
-            unselectedLabelColor: Colors.white70,
-            indicatorColor: Colors.white,
-            tabs: [
-              Tab(icon: Icon(Icons.assignment), text: 'Applications'),
-              Tab(icon: Icon(Icons.list_alt), text: 'Manage Schemes'),
-            ],
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Office Scheme Portal (${widget.panchayat.code})'),
+        backgroundColor: saffronPrimary,
+        foregroundColor: Colors.white,
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        backgroundColor: saffronPrimary,
+        foregroundColor: Colors.white,
+        onPressed: () => Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => SchemeEntryFormScreen(
+              currentUser: widget.adminUser,
+              panchayat: widget.panchayat,
+            ),
           ),
         ),
-        floatingActionButton: FloatingActionButton.extended(
-          backgroundColor: saffronPrimary,
-          foregroundColor: Colors.white,
-          onPressed: _showCreateSchemeDialog,
-          icon: const Icon(Icons.add),
-          label: const Text('Add Scheme'),
-        ),
-        body: TabBarView(
-          children: [
-            _buildApplicationsTab(),
-            _buildSchemesTab(),
-          ],
-        ),
+        icon: const Icon(Icons.add),
+        label: const Text('New Scheme Entry'),
       ),
-    );
-  }
+      body: StreamBuilder<List<SchemeEntryModel>>(
+        stream: _firestoreService.watchSchemeEntries(widget.panchayat.id),
+        builder: (context, snap) {
+          if (snap.hasError) {
+            return Center(child: Text('Error: ${snap.error}'));
+          }
+          if (!snap.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
 
-  Widget _buildApplicationsTab() {
-    return StreamBuilder<List<SchemeApplicationModel>>(
-      stream: _firestoreService.watchSchemeApplications(widget.panchayat.id),
-      builder: (context, snap) {
-        if (snap.hasError) {
-          return Center(child: Text('Error: ${snap.error}'));
-        }
-        if (!snap.hasData) {
-          return const Center(child: CircularProgressIndicator());
-        }
+          final allEntries = snap.data!;
+          final filtered = _statusFilter == 'all'
+              ? allEntries
+              : allEntries.where((e) => e.status == _statusFilter).toList();
 
-        final allApps = snap.data!;
-        final filtered = _appStatusFilter == 'all'
-            ? allApps
-            : allApps.where((a) => a.status == _appStatusFilter).toList();
-
-        return Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Wrap(
-                      spacing: 6,
-                      children: [
-                        ChoiceChip(
-                          label: Text('All (${allApps.length})'),
-                          selected: _appStatusFilter == 'all',
-                          onSelected: (_) =>
-                              setState(() => _appStatusFilter = 'all'),
-                        ),
-                        ChoiceChip(
-                          label: const Text('Pending'),
-                          selected: _appStatusFilter == 'pending',
-                          onSelected: (_) =>
-                              setState(() => _appStatusFilter = 'pending'),
-                        ),
-                        ChoiceChip(
-                          label: const Text('Approved'),
-                          selected: _appStatusFilter == 'approved',
-                          onSelected: (_) =>
-                              setState(() => _appStatusFilter = 'approved'),
-                        ),
-                        ChoiceChip(
-                          label: const Text('Rejected'),
-                          selected: _appStatusFilter == 'rejected',
-                          onSelected: (_) =>
-                              setState(() => _appStatusFilter = 'rejected'),
-                        ),
-                      ],
+          return Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          ChoiceChip(
+                            label: Text('All (${allEntries.length})'),
+                            selected: _statusFilter == 'all',
+                            onSelected: (_) =>
+                                setState(() => _statusFilter = 'all'),
+                          ),
+                          ChoiceChip(
+                            label: const Text('Pending Q–AN'),
+                            selected: _statusFilter == 'submitted_by_user',
+                            onSelected: (_) => setState(
+                                () => _statusFilter = 'submitted_by_user'),
+                          ),
+                          ChoiceChip(
+                            label: const Text('Office Completed'),
+                            selected: _statusFilter == 'office_completed',
+                            onSelected: (_) => setState(
+                                () => _statusFilter = 'office_completed'),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  ElevatedButton.icon(
-                    icon: const Icon(Icons.download, size: 18),
-                    label: const Text('Excel'),
-                    onPressed: filtered.isEmpty
-                        ? null
-                        : () async {
-                            final res = await _excelService
-                                .generateSchemeApplicationsExcel(
-                              filePrefix: widget.panchayat.code,
-                              applications: filtered,
-                              panchayatName: widget.panchayat.name,
-                            );
-                            if (!context.mounted) return;
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(res.isWebDownload
-                                    ? 'Excel ডাউনলোড হয়েছে: ${res.fileName}'
-                                    : 'Excel সেভ হয়েছে: ${res.path}'),
-                              ),
-                            );
-                          },
-                  ),
-                ],
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.green.shade700,
+                        foregroundColor: Colors.white,
+                      ),
+                      icon: const Icon(Icons.table_view, size: 18),
+                      label: const Text('Export All Excel'),
+                      onPressed: (filtered.isEmpty || _exporting)
+                          ? null
+                          : () => _exportExcel(filtered),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            Expanded(
-              child: filtered.isEmpty
-                  ? const Center(
-                      child: Text('কোনো Scheme Application পাওয়া যায়নি।'),
-                    )
-                  : ListView.builder(
-                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 84),
-                      itemCount: filtered.length,
-                      itemBuilder: (context, index) {
-                        final app = filtered[index];
-                        final statusColor = app.status == 'approved'
-                            ? Colors.green.shade700
-                            : app.status == 'rejected'
-                                ? Colors.red.shade700
-                                : Colors.orange.shade800;
+              Expanded(
+                child: filtered.isEmpty
+                    ? const Center(
+                        child: Text(
+                          'এখনো কোনো Scheme Entry পাওয়া যায়নি।\nUser-রা ফর্ম জমা দিলে এখানে দেখাবে এবং Office Staff Q–AN পূরণ করে Excel জেনারেট করতে পারবে।',
+                          textAlign: TextAlign.center,
+                        ),
+                      )
+                    : ListView.builder(
+                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 84),
+                        itemCount: filtered.length,
+                        itemBuilder: (context, index) {
+                          final entry = filtered[index];
+                          final isDone = entry.status == 'office_completed';
+                          final dateStr = entry.createdAt != null
+                              ? DateFormat('dd MMM yyyy')
+                                  .format(entry.createdAt!)
+                              : '';
 
-                        return Card(
-                          margin: const EdgeInsets.only(bottom: 10),
-                          child: Padding(
-                            padding: const EdgeInsets.all(14),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        app.applicantName,
-                                        style: const TextStyle(
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.bold,
+                          return Card(
+                            margin: const EdgeInsets.only(bottom: 10),
+                            child: Padding(
+                              padding: const EdgeInsets.all(14),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          entry.schemeName,
+                                          style: const TextStyle(
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.bold,
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                    Chip(
-                                      backgroundColor:
-                                          statusColor.withValues(alpha: 0.15),
-                                      label: Text(
-                                        app.status.toUpperCase(),
-                                        style: TextStyle(
-                                          color: statusColor,
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.bold,
+                                      Chip(
+                                        backgroundColor: isDone
+                                            ? Colors.green.shade100
+                                            : Colors.orange.shade100,
+                                        label: Text(
+                                          isDone
+                                              ? 'OFFICE COMPLETED'
+                                              : 'PENDING Q–AN',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.bold,
+                                            color: isDone
+                                                ? Colors.green.shade800
+                                                : Colors.orange.shade900,
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                  ],
-                                ),
-                                Text(
-                                  'Scheme: ${app.schemeTitle}',
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.w600),
-                                ),
-                                if (app.jobCardNumber.isNotEmpty)
-                                  Text('Job Card: ${app.jobCardNumber}'),
-                                if (app.phone.isNotEmpty ||
-                                    app.sansad.isNotEmpty)
+                                    ],
+                                  ),
                                   Text(
-                                    'Phone: ${app.phone.isEmpty ? "-" : app.phone} • Sansad: ${app.sansad.isEmpty ? "-" : app.sansad}',
+                                    'Sansad: ${entry.sansadNo.isEmpty ? "-" : entry.sansadNo} • Village: ${entry.locationVillage.isEmpty ? "-" : entry.locationVillage} • Photos: ${entry.photoCount}',
                                   ),
-                                if (app.remarks.isNotEmpty)
-                                  Text('Remarks: ${app.remarks}'),
-                                Text(
-                                  'Submitted by: ${app.submittedByName} (${app.submittedByUserId})',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: Colors.grey.shade700,
+                                  if (entry.workName.isNotEmpty)
+                                    Text(
+                                      'Work: ${entry.workName} (${entry.ibsCommunity})',
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.w500),
+                                    ),
+                                  Text(
+                                    'Submitted by: ${entry.submittedByName} (${entry.submittedByUserId})${dateStr.isEmpty ? "" : " • $dateStr"}',
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        color: Colors.grey.shade700),
                                   ),
-                                ),
-                                const SizedBox(height: 8),
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.end,
-                                  children: [
-                                    if (app.status != 'rejected')
-                                      TextButton(
-                                        onPressed: () => _firestoreService
-                                            .updateApplicationStatus(
-                                          widget.panchayat.id,
-                                          app.id,
-                                          'rejected',
-                                          widget.adminUser,
-                                        ),
-                                        child: const Text(
-                                          'Reject',
-                                          style: TextStyle(color: Colors.red),
-                                        ),
-                                      ),
-                                    if (app.status != 'approved')
-                                      ElevatedButton(
+                                  const SizedBox(height: 8),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    children: [
+                                      ElevatedButton.icon(
                                         style: ElevatedButton.styleFrom(
-                                          backgroundColor:
-                                              Colors.green.shade700,
+                                          backgroundColor: saffronPrimary,
                                           foregroundColor: Colors.white,
                                         ),
-                                        onPressed: () => _firestoreService
-                                            .updateApplicationStatus(
-                                          widget.panchayat.id,
-                                          app.id,
-                                          'approved',
-                                          widget.adminUser,
+                                        icon: const Icon(Icons.edit_note,
+                                            size: 18),
+                                        label: Text(isDone
+                                            ? 'Edit Q–AN'
+                                            : 'Fill Q–AN (Office)'),
+                                        onPressed: () => Navigator.push(
+                                          context,
+                                          MaterialPageRoute(
+                                            builder: (_) =>
+                                                SchemeEntryFormScreen(
+                                              currentUser: widget.adminUser,
+                                              panchayat: widget.panchayat,
+                                              existingEntry: entry,
+                                            ),
+                                          ),
                                         ),
-                                        child: const Text('Approve'),
                                       ),
-                                  ],
-                                ),
-                              ],
+                                      OutlinedButton.icon(
+                                        icon: const Icon(Icons.table_view,
+                                            size: 18),
+                                        label: const Text('Excel'),
+                                        onPressed: _exporting
+                                            ? null
+                                            : () => _exportExcel([entry]),
+                                      ),
+                                      OutlinedButton.icon(
+                                        icon: const Icon(Icons.picture_as_pdf,
+                                            size: 18),
+                                        label: const Text('PDF'),
+                                        onPressed: _exporting
+                                            ? null
+                                            : () => _exportPdf(entry),
+                                      ),
+                                      if (widget.adminUser.isGpAdmin)
+                                        IconButton(
+                                          icon: const Icon(Icons.delete,
+                                              color: Colors.red),
+                                          onPressed: () => _firestoreService
+                                              .deleteSchemeEntry(
+                                            widget.panchayat.id,
+                                            entry.id,
+                                            widget.adminUser,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                        );
-                      },
-                    ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _buildSchemesTab() {
-    return StreamBuilder<List<SchemeModel>>(
-      stream: _firestoreService.watchSchemes(widget.panchayat.id),
-      builder: (context, snap) {
-        if (snap.hasError) {
-          return Center(child: Text('Error: ${snap.error}'));
-        }
-        if (!snap.hasData) {
-          return const Center(child: CircularProgressIndicator());
-        }
-
-        final schemes = snap.data!;
-        if (schemes.isEmpty) {
-          return const Center(
-            child: Text(
-              'এখনো কোনো Scheme যোগ করা হয়নি।\nনিচের "+ Add Scheme" বাটনে ক্লিক করে প্রকল্প যোগ করুন।',
-              textAlign: TextAlign.center,
-            ),
-          );
-        }
-
-        return ListView.builder(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 84),
-          itemCount: schemes.length,
-          itemBuilder: (context, index) {
-            final scheme = schemes[index];
-            final dateStr = scheme.createdAt != null
-                ? DateFormat('dd MMM yyyy').format(scheme.createdAt!)
-                : '';
-
-            return Card(
-              child: ListTile(
-                leading: CircleAvatar(
-                  backgroundColor: scheme.isActive
-                      ? Colors.green.shade100
-                      : Colors.grey.shade200,
-                  child: Icon(
-                    Icons.note_add,
-                    color: scheme.isActive
-                        ? Colors.green.shade800
-                        : Colors.grey.shade600,
-                  ),
-                ),
-                title: Text(scheme.title,
-                    style: const TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: Text(
-                  '${scheme.description.isEmpty ? "No description" : scheme.description}${dateStr.isEmpty ? "" : " • $dateStr"}',
-                ),
-                trailing: Switch(
-                  value: scheme.isActive,
-                  onChanged: (_) => _firestoreService.toggleSchemeStatus(
-                    widget.panchayat.id,
-                    scheme.id,
-                    scheme.isActive,
-                  ),
-                ),
+                          );
+                        },
+                      ),
               ),
-            );
-          },
-        );
-      },
+            ],
+          );
+        },
+      ),
     );
   }
 }

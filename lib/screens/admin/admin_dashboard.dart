@@ -307,7 +307,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                     const SizedBox(width: 12),
                     Expanded(
                       child: _StatCard(
-                        title: 'Pending Schemes',
+                        title: 'Pending Office Q–AN',
                         value: _loadingCounts
                             ? '...'
                             : '${_counts?.pendingSchemesCount ?? 0}',
@@ -440,9 +440,9 @@ class _AdminDashboardState extends State<AdminDashboard> {
                   },
                 ),
                 _MenuTile(
-                  title: 'Scheme Applications',
+                  title: 'VB-G RAM G Scheme Portal (54-Col)',
                   subtitle:
-                      'সরকারি প্রকল্প তৈরি করুন ও Staff-দের পাঠানো আবেদন Approve/Reject করুন',
+                      'User-দের জমা দেওয়া Scheme-এ Q–AN পূরণ ও পূর্ণাঙ্গ Excel/PDF ডাউনলোড করুন',
                   icon: Icons.note_add,
                   color: Colors.green.shade700,
                   onTap: () async {

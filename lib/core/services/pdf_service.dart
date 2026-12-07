@@ -1,9 +1,12 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/services.dart' show FontLoader, rootBundle;
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import '../models/panchayat_model.dart';
+import '../models/scheme_entry_model.dart';
 import '../models/selection_model.dart';
 import 'file_saver_stub.dart'
     if (dart.library.html) 'file_saver_web.dart'
@@ -91,9 +94,12 @@ class PdfService {
   }) async {
     await _ensureFontsLoaded();
 
-    // A4 at 150 DPI => 1240 x 1754 px
+    // Logical layout 1240 x 1754 rendered at 2x scale => 2480 x 3508 px (300 DPI)
+    const double scale = 2.0;
     const int pageW = 1240;
     const int pageH = 1754;
+    const int imgW = 2480;
+    const int imgH = 3508;
     const double margin = 64;
     const double contentW = pageW - margin * 2;
 
@@ -119,14 +125,15 @@ class PdfService {
       final recorder = ui.PictureRecorder();
       final canvas = ui.Canvas(
         recorder,
-        ui.Rect.fromLTWH(0, 0, pageW.toDouble(), pageH.toDouble()),
+        ui.Rect.fromLTWH(0, 0, imgW.toDouble(), imgH.toDouble()),
       );
 
       // White page background
       canvas.drawRect(
-        ui.Rect.fromLTWH(0, 0, pageW.toDouble(), pageH.toDouble()),
+        ui.Rect.fromLTWH(0, 0, imgW.toDouble(), imgH.toDouble()),
         ui.Paint()..color = const ui.Color(0xFFFFFFFF),
       );
+      canvas.scale(scale, scale);
 
       double y = margin;
 
@@ -388,7 +395,7 @@ class PdfService {
       canvas.drawParagraph(footerP, ui.Offset(margin, pageH - 42));
 
       final picture = recorder.endRecording();
-      final img = await picture.toImage(pageW, pageH);
+      final img = await picture.toImage(imgW, imgH);
       final byteData = await img.toByteData(format: ui.ImageByteFormat.png);
       img.dispose();
 
@@ -414,6 +421,284 @@ class PdfService {
     return saveFileBytes(
       bytes: bytes,
       fileName: '${cleanPrefix}_Form4A_$dateTag.pdf',
+      mimeType: 'application/pdf',
+    );
+  }
+
+  Future<ui.Image?> _decodeUiImage(Uint8List bytes) async {
+    try {
+      final codec = await ui.instantiateImageCodec(bytes);
+      final frame = await codec.getNextFrame();
+      codec.dispose();
+      return frame.image;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<SavedFileResult> generateSchemeEntryPdf({
+    required PanchayatModel panchayat,
+    required SchemeEntryModel entry,
+    required List<SchemePhotoItem> photos,
+    required bool includeOfficeFields,
+    required String filePrefix,
+  }) async {
+    await _ensureFontsLoaded();
+
+    const double scale = 2.0;
+    const int pageW = 1240;
+    const int pageH = 1754;
+    const int imgW = 2480;
+    const int imgH = 3508;
+    const double margin = 64;
+    const double contentW = pageW - margin * 2;
+
+    final pdf = pw.Document();
+    final dateStr = DateFormat('dd/MM/yyyy, hh:mm a').format(DateTime.now());
+
+    // Build key-value rows respecting role visibility (hide Col L `toFlag` and Q-AN for regular users)
+    final rows = <List<String>>[
+      ['District Name', entry.districtName],
+      ['Block Name', entry.blockName],
+      ['GP Name', entry.gpName],
+      ['Sansad No.', entry.sansadNo],
+      ['Scheme Serial No.', entry.schemeSerialNo],
+      ['Scheme Name', entry.schemeName],
+      ['Priority Sl. No.', entry.prioritySlNo],
+      ['Village / Mouza Name', entry.locationVillage],
+      ['At Flag / From Flag', '${entry.atFlag} / ${entry.fromFlag}'],
+      ['Start Location', entry.startLocation],
+      if (includeOfficeFields) ['To Flag (Col L)', entry.toFlag],
+      ['End Location', entry.endLocation],
+      [
+        'JL No. / Khatian / Plot',
+        '${entry.jlNo} / ${entry.khatianNo} / ${entry.plotNo}'
+      ],
+      [
+        'Existing (L x W x H) M',
+        '${entry.existingLength} x ${entry.existingWidth} x ${entry.existingHeight}'
+      ],
+      [
+        'Proposed (L x W x H) M',
+        '${entry.proposedLength} x ${entry.proposedWidth} x ${entry.proposedHeight}'
+      ],
+      if (includeOfficeFields) ...[
+        ['IBS / Community', entry.ibsCommunity],
+        [
+          'IBS JC No. / Holder Name',
+          '${entry.ibsJobCardNo} / ${entry.ibsHolderName}'
+        ],
+        ['Master Category', entry.masterCategory],
+        ['Sub Category', entry.subCategory],
+        ['Work (318)', entry.workName],
+        [
+          'Convergence (Y/N / Dept / Amt)',
+          '${entry.isConvergence} / ${entry.convergenceDept} / ${entry.convergenceAmount}'
+        ],
+        [
+          'Est. PD / Wage / Mat / Total',
+          '${entry.estimatedPd} PD | Wage: ${entry.estimatedWage}L | Mat: ${entry.estimatedMaterialCost}L | Total: ${entry.totalSchemeCost}L'
+        ],
+        ['Output / Asset Created', entry.outputGenerated],
+        ['Inspected By', entry.inspectedBy],
+        ['Verified By Engineer', entry.verifiedBy],
+        [
+          'Tangible / Families / Govt Land / Litigation',
+          '${entry.tangibleVisibleAsset} / ${entry.livelihoodFamilies} / ${entry.isGovtLand} / ${entry.anyLitigation}'
+        ],
+      ],
+    ];
+
+    // Page 1: Scheme Details Table
+    {
+      final recorder = ui.PictureRecorder();
+      final canvas = ui.Canvas(
+        recorder,
+        ui.Rect.fromLTWH(0, 0, imgW.toDouble(), imgH.toDouble()),
+      );
+      canvas.drawRect(
+        ui.Rect.fromLTWH(0, 0, imgW.toDouble(), imgH.toDouble()),
+        ui.Paint()..color = const ui.Color(0xFFFFFFFF),
+      );
+      canvas.scale(scale, scale);
+
+      double y = margin;
+      final headerP = _buildParagraph(
+        'VB-G RAM G Scheme Entry Report',
+        maxWidth: contentW,
+        fontSize: 24,
+        bold: true,
+        color: const ui.Color(0xFFBF360C),
+        align: ui.TextAlign.center,
+      );
+      canvas.drawParagraph(headerP, ui.Offset(margin, y));
+      y += headerP.height + 6;
+
+      final subP = _buildParagraph(
+        '${panchayat.name} (${panchayat.code}) • Submitted by: ${entry.submittedByName} (${entry.submittedByUserId}) • Date: $dateStr',
+        maxWidth: contentW,
+        fontSize: 16,
+        color: const ui.Color(0xFF444444),
+        align: ui.TextAlign.center,
+      );
+      canvas.drawParagraph(subP, ui.Offset(margin, y));
+      y += subP.height + 18;
+
+      final borderPaint = ui.Paint()
+        ..color = const ui.Color(0xFF444444)
+        ..style = ui.PaintingStyle.stroke
+        ..strokeWidth = 1.2;
+      final labelFill = ui.Paint()..color = const ui.Color(0xFFFFF8F2);
+
+      const double col1W = 360;
+      const double col2W = contentW - col1W;
+
+      for (final row in rows) {
+        final p1 = _buildParagraph(
+          row[0],
+          maxWidth: col1W - 16,
+          fontSize: 15.5,
+          bold: true,
+        );
+        final p2 = _buildParagraph(
+          row[1].trim().isEmpty ? '-' : row[1].trim(),
+          maxWidth: col2W - 16,
+          fontSize: 15.5,
+        );
+        final rowH = (p1.height > p2.height ? p1.height : p2.height) + 16;
+
+        if (y + rowH > pageH - margin) break;
+
+        canvas.drawRect(ui.Rect.fromLTWH(margin, y, col1W, rowH), labelFill);
+        canvas.drawRect(
+            ui.Rect.fromLTWH(margin, y, contentW, rowH), borderPaint);
+        canvas.drawLine(
+          ui.Offset(margin + col1W, y),
+          ui.Offset(margin + col1W, y + rowH),
+          borderPaint,
+        );
+        canvas.drawParagraph(p1, ui.Offset(margin + 8, y + 8));
+        canvas.drawParagraph(p2, ui.Offset(margin + col1W + 8, y + 8));
+        y += rowH;
+      }
+
+      final picture = recorder.endRecording();
+      final img = await picture.toImage(imgW, imgH);
+      final byteData = await img.toByteData(format: ui.ImageByteFormat.png);
+      img.dispose();
+
+      if (byteData != null) {
+        final memImg = pw.MemoryImage(byteData.buffer.asUint8List());
+        pdf.addPage(
+          pw.Page(
+            pageFormat: PdfPageFormat.a4,
+            margin: pw.EdgeInsets.zero,
+            build: (_) => pw.Image(memImg, fit: pw.BoxFit.fill),
+          ),
+        );
+      }
+    }
+
+    // Page 2: Geotagged Photos (1 to 4)
+    if (photos.isNotEmpty) {
+      final recorder = ui.PictureRecorder();
+      final canvas = ui.Canvas(
+        recorder,
+        ui.Rect.fromLTWH(0, 0, imgW.toDouble(), imgH.toDouble()),
+      );
+      canvas.drawRect(
+        ui.Rect.fromLTWH(0, 0, imgW.toDouble(), imgH.toDouble()),
+        ui.Paint()..color = const ui.Color(0xFFFFFFFF),
+      );
+      canvas.scale(scale, scale);
+
+      double y = margin;
+      final pTitle = _buildParagraph(
+        'Worksite Geotagged Photos (${photos.length}) — ${entry.schemeName}',
+        maxWidth: contentW,
+        fontSize: 21,
+        bold: true,
+        color: const ui.Color(0xFFBF360C),
+      );
+      canvas.drawParagraph(pTitle, ui.Offset(margin, y));
+      y += pTitle.height + 20;
+
+      const double gap = 24;
+      final double cardW = (contentW - gap) / 2;
+      const double cardH = 660;
+      const double imgBoxH = 560;
+
+      final boxBorder = ui.Paint()
+        ..color = const ui.Color(0xFFCCCCCC)
+        ..style = ui.PaintingStyle.stroke
+        ..strokeWidth = 1.5;
+
+      for (int i = 0; i < photos.length && i < 4; i++) {
+        final col = i % 2;
+        final row = i ~/ 2;
+        final bx = margin + col * (cardW + gap);
+        final by = y + row * (cardH + gap);
+
+        canvas.drawRect(ui.Rect.fromLTWH(bx, by, cardW, cardH), boxBorder);
+
+        final photo = photos[i];
+        if (photo.base64Jpg.isNotEmpty) {
+          final bytes = base64Decode(photo.base64Jpg);
+          final uiImg = await _decodeUiImage(bytes);
+          if (uiImg != null) {
+            final srcW = uiImg.width.toDouble();
+            final srcH = uiImg.height.toDouble();
+            final dstW = cardW - 16;
+            const dstH = imgBoxH - 16;
+            final ratio =
+                (dstW / srcW < dstH / srcH) ? dstW / srcW : dstH / srcH;
+            final drawW = srcW * ratio;
+            final drawH = srcH * ratio;
+            final dx = bx + 8 + (dstW - drawW) / 2;
+            final dy = by + 8 + (dstH - drawH) / 2;
+            canvas.drawImageRect(
+              uiImg,
+              ui.Rect.fromLTWH(0, 0, srcW, srcH),
+              ui.Rect.fromLTWH(dx, dy, drawW, drawH),
+              ui.Paint(),
+            );
+            uiImg.dispose();
+          }
+        }
+
+        final caption = _buildParagraph(
+          'Photo ${i + 1}\nLat: ${photo.lat.isEmpty ? "-" : photo.lat}   |   Long: ${photo.lng.isEmpty ? "-" : photo.lng}',
+          maxWidth: cardW - 16,
+          fontSize: 16,
+          bold: true,
+        );
+        canvas.drawParagraph(caption, ui.Offset(bx + 8, by + imgBoxH + 10));
+      }
+
+      final picture = recorder.endRecording();
+      final img = await picture.toImage(imgW, imgH);
+      final byteData = await img.toByteData(format: ui.ImageByteFormat.png);
+      img.dispose();
+
+      if (byteData != null) {
+        final memImg = pw.MemoryImage(byteData.buffer.asUint8List());
+        pdf.addPage(
+          pw.Page(
+            pageFormat: PdfPageFormat.a4,
+            margin: pw.EdgeInsets.zero,
+            build: (_) => pw.Image(memImg, fit: pw.BoxFit.fill),
+          ),
+        );
+      }
+    }
+
+    final bytes = await pdf.save();
+    final dateTag = DateFormat('yyyy-MM-dd').format(DateTime.now());
+    final cleanPrefix =
+        filePrefix.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    return saveFileBytes(
+      bytes: bytes,
+      fileName: '${cleanPrefix}_Scheme_$dateTag.pdf',
       mimeType: 'application/pdf',
     );
   }
