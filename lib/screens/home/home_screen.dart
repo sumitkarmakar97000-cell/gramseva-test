@@ -178,57 +178,103 @@ class HomeScreen extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(height: 16),
-                            Material(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(12),
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(12),
-                                onTap: () => _openLogin(context),
-                                child: Container(
-                                  width: double.infinity,
-                                  padding: const EdgeInsets.all(20),
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(12),
-                                    border:
-                                        Border.all(color: Colors.grey.shade300),
+                            LayoutBuilder(
+                              builder: (context, constraints) {
+                                final services = [
+                                  const _PlatformServiceItem(
+                                    icon: Icons.work_outline,
+                                    accentColor: greenAccent,
+                                    title: 'Apply for Work',
+                                    subtitle:
+                                        'Job Card নির্বাচন করে কাজের আবেদন ও Form 4A PDF তৈরি করুন।',
                                   ),
-                                  child: const Column(
+                                  const _PlatformServiceItem(
+                                    icon: Icons.assignment_outlined,
+                                    accentColor: saffronPrimary,
+                                    title: 'Scheme Application',
+                                    subtitle:
+                                        'প্রকল্পের তথ্য এন্ট্রি, জিও-ট্যাগ ছবি আপলোড ও রিপোর্ট তৈরি করুন।',
+                                  ),
+                                  const _PlatformServiceItem(
+                                    icon: Icons.fact_check_outlined,
+                                    accentColor: Color(0xFF0284C7),
+                                    title: 'Job Card Status Check',
+                                    subtitle:
+                                        'Gram Panchayat লগইন করে Job Card ও কাজের অবস্থা যাচাই করুন।',
+                                  ),
+                                ];
+
+                                if (constraints.maxWidth >= 680) {
+                                  return IntrinsicHeight(
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        for (var i = 0;
+                                            i < services.length;
+                                            i++) ...[
+                                          if (i > 0) const SizedBox(width: 14),
+                                          Expanded(
+                                            child: _buildServiceCard(
+                                              context,
+                                              services[i],
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  );
+                                }
+
+                                return Column(
+                                  children: [
+                                    for (var i = 0; i < services.length; i++) ...[
+                                      if (i > 0) const SizedBox(height: 12),
+                                      _buildServiceCard(context, services[i]),
+                                    ],
+                                  ],
+                                );
+                              },
+                            ),
+                            const SizedBox(height: 22),
+                            Divider(color: Colors.grey.shade200, height: 1),
+                            const SizedBox(height: 14),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Expanded(
+                                  child: Column(
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      Icon(Icons.work_outline,
-                                          color: greenAccent, size: 28),
-                                      SizedBox(height: 12),
                                       Text(
-                                        'Job Card Selection & Work Demand',
+                                        'GramSeva • Digital Panchayat Services',
                                         style: TextStyle(
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.bold,
-                                          color: Color(0xFF1F2937),
+                                          color: Colors.grey.shade600,
+                                          fontSize: 13,
                                         ),
                                       ),
-                                      SizedBox(height: 4),
-                                      Text(
-                                        'আপনার Gram Panchayat Code ও User ID দিয়ে লগইন করে কাজ করুন।',
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          color: Color(0xFF6B7280),
+                                      const SizedBox(height: 4),
+                                      RichText(
+                                        text: TextSpan(
+                                          style: TextStyle(
+                                            color: Colors.grey.shade700,
+                                            fontSize: 12.5,
+                                          ),
+                                          children: const [
+                                            TextSpan(text: 'Powered by '),
+                                            TextSpan(
+                                              text: 'Sumit Karmakar',
+                                              style: TextStyle(
+                                                color: saffronDark,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ),
                                     ],
                                   ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 20),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  'GramSeva • Digital Panchayat Services',
-                                  style: TextStyle(
-                                      color: Colors.grey.shade600,
-                                      fontSize: 13),
                                 ),
                                 TextButton.icon(
                                   onPressed: () =>
@@ -252,4 +298,68 @@ class HomeScreen extends StatelessWidget {
       ),
     );
   }
+
+  Widget _buildServiceCard(BuildContext context, _PlatformServiceItem item) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => _openLogin(context),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: Colors.grey.shade300),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: item.accentColor.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(item.icon, color: item.accentColor, size: 24),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                item.title,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF1F2937),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                item.subtitle,
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: Color(0xFF6B7280),
+                  height: 1.35,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PlatformServiceItem {
+  final IconData icon;
+  final Color accentColor;
+  final String title;
+  final String subtitle;
+
+  const _PlatformServiceItem({
+    required this.icon,
+    required this.accentColor,
+    required this.title,
+    required this.subtitle,
+  });
 }
