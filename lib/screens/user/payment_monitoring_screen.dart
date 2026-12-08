@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
 import 'package:intl/intl.dart';
 import '../../core/models/panchayat_model.dart';
@@ -33,7 +34,9 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
 
   final _schemeCodeCtrl = TextEditingController();
   final _wagelistCtrl = TextEditingController();
+  final _wagelistAmountCtrl = TextEditingController();
   final _ftoNumberCtrl = TextEditingController();
+  final _ftoAmountCtrl = TextEditingController();
   final _dateCtrl = TextEditingController();
   final _sanctionNumberCtrl = TextEditingController();
   final _searchCtrl = TextEditingController();
@@ -67,7 +70,9 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
   void dispose() {
     _schemeCodeCtrl.dispose();
     _wagelistCtrl.dispose();
+    _wagelistAmountCtrl.dispose();
     _ftoNumberCtrl.dispose();
+    _ftoAmountCtrl.dispose();
     _dateCtrl.dispose();
     _sanctionNumberCtrl.dispose();
     _searchCtrl.dispose();
@@ -78,7 +83,9 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
   void _resetForm() {
     _schemeCodeCtrl.clear();
     _wagelistCtrl.clear();
+    _wagelistAmountCtrl.clear();
     _ftoNumberCtrl.clear();
+    _ftoAmountCtrl.clear();
     _dateCtrl.text = DateFormat('dd/MM/yyyy').format(DateTime.now());
     _sanctionNumberCtrl.clear();
     setState(() {
@@ -94,7 +101,9 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
   void _startEdit(PaymentMonitoringModel record) {
     _schemeCodeCtrl.text = record.schemeCode;
     _wagelistCtrl.text = record.wagelistNumber;
+    _wagelistAmountCtrl.text = record.wagelistAmount;
     _ftoNumberCtrl.text = record.ftoNumber;
+    _ftoAmountCtrl.text = record.ftoAmount;
     _dateCtrl.text = record.ftoDate.isEmpty
         ? DateFormat('dd/MM/yyyy').format(DateTime.now())
         : record.ftoDate;
@@ -156,7 +165,6 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
               ? 'image/png'
               : 'image/jpeg';
 
-      // Compress images if > 550 KB so Firestore 1 MiB document limit is always safe
       if (ext != 'pdf' && rawBytes.lengthInBytes > 550 * 1024) {
         final decoded = img.decodeImage(rawBytes);
         if (decoded != null) {
@@ -203,7 +211,9 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
   Future<void> _saveRecord() async {
     final schemeCode = _schemeCodeCtrl.text.trim();
     final wagelistNo = _wagelistCtrl.text.trim();
+    final wagelistAmt = _wagelistAmountCtrl.text.trim();
     final ftoNo = _ftoNumberCtrl.text.trim();
+    final ftoAmt = _ftoAmountCtrl.text.trim();
     final ftoDate = _dateCtrl.text.trim();
     final sanctionNo = _sanctionNumberCtrl.text.trim();
 
@@ -233,7 +243,9 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
         id: _editingId ?? '',
         schemeCode: schemeCode,
         wagelistNumber: wagelistNo,
+        wagelistAmount: wagelistAmt,
         ftoNumber: ftoNo,
+        ftoAmount: ftoAmt,
         ftoDate: ftoDate,
         ftoSanctionNumber: sanctionNo,
         hasFtoCopy: hasFtoCopy,
@@ -392,17 +404,68 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
     }
   }
 
+  String _fmtCurrency(double amount) {
+    final fmt = NumberFormat('#,##,##0.##');
+    return '₹${fmt.format(amount)}';
+  }
+
+  Widget _buildMatchBadge(PaymentMonitoringModel item) {
+    if (!item.hasBothAmounts) {
+      return const Text('-');
+    }
+    if (item.isAmountMatched) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: Colors.green.shade100,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Text(
+          'Matched ✓',
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.bold,
+            color: Colors.green.shade900,
+          ),
+        ),
+      );
+    }
+    final diff = item.amountDifference!;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: Colors.red.shade100,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Text(
+        'Mismatch (${diff >= 0 ? '+' : ''}${diff.toStringAsFixed(0)})',
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.bold,
+          color: Colors.red.shade900,
+        ),
+      ),
+    );
+  }
+
   Widget _buildEntryFormCard(BuildContext context) {
     const tealPrimary = Color(0xFF0F766E);
-    final hasFileSelected =
-        _pickedFtoBase64 != null || (_editingId != null && _editingHadFtoCopy && !_removeExistingFtoCopy);
+    final hasFileSelected = _pickedFtoBase64 != null ||
+        (_editingId != null && _editingHadFtoCopy && !_removeExistingFtoCopy);
+
+    final wAmt = PaymentMonitoringModel.parseAmount(_wagelistAmountCtrl.text);
+    final fAmt = PaymentMonitoringModel.parseAmount(_ftoAmountCtrl.text);
+    final bool showLiveCompare = wAmt != null && fAmt != null;
+    final double liveDiff = showLiveCompare ? (wAmt - fAmt) : 0;
+    final bool liveMatched = showLiveCompare && liveDiff.abs() < 0.01;
 
     return Card(
       elevation: 2,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
         side: BorderSide(
-          color: _editingId != null ? Colors.orange.shade400 : Colors.teal.shade200,
+          color:
+              _editingId != null ? Colors.orange.shade400 : Colors.teal.shade200,
         ),
       ),
       child: Padding(
@@ -413,8 +476,11 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
             Row(
               children: [
                 Icon(
-                  _editingId != null ? Icons.edit_note : Icons.payments_outlined,
-                  color: _editingId != null ? Colors.orange.shade800 : tealPrimary,
+                  _editingId != null
+                      ? Icons.edit_note
+                      : Icons.payments_outlined,
+                  color:
+                      _editingId != null ? Colors.orange.shade800 : tealPrimary,
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -439,8 +505,9 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
             LayoutBuilder(
               builder: (context, constraints) {
                 final twoCols = constraints.maxWidth >= 680;
-                final fieldWidth =
-                    twoCols ? (constraints.maxWidth - 12) / 2 : constraints.maxWidth;
+                final fieldWidth = twoCols
+                    ? (constraints.maxWidth - 12) / 2
+                    : constraints.maxWidth;
 
                 return Wrap(
                   spacing: 12,
@@ -462,11 +529,48 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
                     SizedBox(
                       width: fieldWidth,
                       child: TextField(
+                        controller: _dateCtrl,
+                        readOnly: true,
+                        onTap: _pickDate,
+                        decoration: InputDecoration(
+                          labelText: 'Date *',
+                          prefixIcon: const Icon(Icons.calendar_today),
+                          border: const OutlineInputBorder(),
+                          isDense: true,
+                          suffixIcon: IconButton(
+                            icon: const Icon(Icons.edit_calendar),
+                            onPressed: _pickDate,
+                          ),
+                        ),
+                      ),
+                    ),
+                    SizedBox(
+                      width: fieldWidth,
+                      child: TextField(
                         controller: _wagelistCtrl,
                         decoration: const InputDecoration(
                           labelText: 'Wagelist Number *',
                           hintText: 'যেমন: WL-123456',
                           prefixIcon: Icon(Icons.receipt_long),
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    SizedBox(
+                      width: fieldWidth,
+                      child: TextField(
+                        controller: _wagelistAmountCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        inputFormatters: [
+                          FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+                        ],
+                        onChanged: (_) => setState(() {}),
+                        decoration: const InputDecoration(
+                          labelText: 'Wagelist Amount (₹)',
+                          hintText: 'যেমন: 45000',
+                          prefixIcon: Icon(Icons.currency_rupee),
                           border: OutlineInputBorder(),
                           isDense: true,
                         ),
@@ -488,18 +592,19 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
                     SizedBox(
                       width: fieldWidth,
                       child: TextField(
-                        controller: _dateCtrl,
-                        readOnly: true,
-                        onTap: _pickDate,
-                        decoration: InputDecoration(
-                          labelText: 'Date *',
-                          prefixIcon: const Icon(Icons.calendar_today),
-                          border: const OutlineInputBorder(),
+                        controller: _ftoAmountCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        inputFormatters: [
+                          FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+                        ],
+                        onChanged: (_) => setState(() {}),
+                        decoration: const InputDecoration(
+                          labelText: 'FTO Amount (₹)',
+                          hintText: 'যেমন: 45000',
+                          prefixIcon: Icon(Icons.currency_rupee),
+                          border: OutlineInputBorder(),
                           isDense: true,
-                          suffixIcon: IconButton(
-                            icon: const Icon(Icons.edit_calendar),
-                            onPressed: _pickDate,
-                          ),
                         ),
                       ),
                     ),
@@ -576,6 +681,51 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
                 );
               },
             ),
+            if (showLiveCompare) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color:
+                      liveMatched ? Colors.green.shade50 : Colors.red.shade50,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: liveMatched
+                        ? Colors.green.shade300
+                        : Colors.red.shade300,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      liveMatched
+                          ? Icons.check_circle
+                          : Icons.warning_amber_rounded,
+                      size: 18,
+                      color: liveMatched
+                          ? Colors.green.shade800
+                          : Colors.red.shade800,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        liveMatched
+                            ? 'Wagelist Amount (${_fmtCurrency(wAmt)}) এবং FTO Amount (${_fmtCurrency(fAmt)}) সম্পূর্ণ মিলেছে ✓'
+                            : 'সতর্কতা: Wagelist (${_fmtCurrency(wAmt)}) ও FTO (${_fmtCurrency(fAmt)}) মিলছে না! পার্থক্য: ${_fmtCurrency(liveDiff.abs())}',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: liveMatched
+                              ? Colors.green.shade900
+                              : Colors.red.shade900,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 14),
             SizedBox(
               width: double.infinity,
@@ -643,11 +793,27 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
               ? allRecords
               : allRecords.where((r) => r.matchesQuery(lowerQ)).toList();
 
+          double totalWagelist = 0;
+          double totalFto = 0;
+          int matchedCount = 0;
+          int mismatchCount = 0;
+          for (final r in filtered) {
+            totalWagelist += r.wagelistAmountValue ?? 0;
+            totalFto += r.ftoAmountValue ?? 0;
+            if (r.hasBothAmounts) {
+              if (r.isAmountMatched) {
+                matchedCount++;
+              } else {
+                mismatchCount++;
+              }
+            }
+          }
+
           return SingleChildScrollView(
             padding: const EdgeInsets.all(16),
             child: Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1240),
+                constraints: const BoxConstraints(maxWidth: 1280),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -695,13 +861,72 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
                                 ),
                               ],
                             ),
+                            if (filtered.isNotEmpty) ...[
+                              const SizedBox(height: 10),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 6,
+                                children: [
+                                  Chip(
+                                    visualDensity: VisualDensity.compact,
+                                    backgroundColor: Colors.blue.shade50,
+                                    label: Text(
+                                      'Total Wagelist: ${_fmtCurrency(totalWagelist)}',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 12,
+                                        color: Colors.blue.shade900,
+                                      ),
+                                    ),
+                                  ),
+                                  Chip(
+                                    visualDensity: VisualDensity.compact,
+                                    backgroundColor: Colors.teal.shade50,
+                                    label: Text(
+                                      'Total FTO: ${_fmtCurrency(totalFto)}',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 12,
+                                        color: Colors.teal.shade900,
+                                      ),
+                                    ),
+                                  ),
+                                  if (matchedCount > 0)
+                                    Chip(
+                                      visualDensity: VisualDensity.compact,
+                                      backgroundColor: Colors.green.shade100,
+                                      label: Text(
+                                        'Matched: $matchedCount',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 12,
+                                          color: Colors.green.shade900,
+                                        ),
+                                      ),
+                                    ),
+                                  if (mismatchCount > 0)
+                                    Chip(
+                                      visualDensity: VisualDensity.compact,
+                                      backgroundColor: Colors.red.shade100,
+                                      label: Text(
+                                        'Mismatch: $mismatchCount',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 12,
+                                          color: Colors.red.shade900,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ],
                             const SizedBox(height: 12),
                             TextField(
                               controller: _searchCtrl,
                               decoration: InputDecoration(
                                 prefixIcon: const Icon(Icons.search),
                                 hintText:
-                                    'Scheme Code, Wagelist No, FTO No, Sanction No বা Date খুঁজুন...',
+                                    'Scheme Code, Wagelist, FTO, Amount, Sanction বা Date খুঁজুন...',
                                 filled: true,
                                 fillColor: const Color(0xFFF9FAFB),
                                 isDense: true,
@@ -804,31 +1029,30 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
                                                       ),
                                                     ),
                                                   ),
-                                                  Text(
-                                                    item.ftoDate,
-                                                    style: TextStyle(
-                                                      fontSize: 12,
-                                                      color:
-                                                          Colors.grey.shade700,
-                                                    ),
-                                                  ),
+                                                  _buildMatchBadge(item),
                                                 ],
                                               ),
                                               const SizedBox(height: 6),
                                               Text(
-                                                'Wagelist: ${item.wagelistNumber} • FTO: ${item.ftoNumber}',
+                                                'Wagelist: ${item.wagelistNumber}'
+                                                '${item.wagelistAmount.isNotEmpty ? ' (₹${item.wagelistAmount})' : ''}',
                                                 style: const TextStyle(
                                                     fontSize: 12.5),
                                               ),
-                                              if (item.ftoSanctionNumber
-                                                  .isNotEmpty)
-                                                Text(
-                                                  'Sanction No: ${item.ftoSanctionNumber}',
-                                                  style: TextStyle(
-                                                    fontSize: 12,
-                                                    color: Colors.grey.shade800,
-                                                  ),
+                                              Text(
+                                                'FTO: ${item.ftoNumber}'
+                                                '${item.ftoAmount.isNotEmpty ? ' (₹${item.ftoAmount})' : ''}',
+                                                style: const TextStyle(
+                                                    fontSize: 12.5),
+                                              ),
+                                              Text(
+                                                'Date: ${item.ftoDate}'
+                                                '${item.ftoSanctionNumber.isNotEmpty ? ' • Sanction: ${item.ftoSanctionNumber}' : ''}',
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  color: Colors.grey.shade700,
                                                 ),
+                                              ),
                                               if (item.hasFtoCopy ||
                                                   !widget.readOnly ||
                                                   _canDelete) ...[
@@ -919,7 +1143,7 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
                                         constraints: BoxConstraints(
                                             minWidth: constraints.maxWidth),
                                         child: DataTable(
-                                          columnSpacing: 18,
+                                          columnSpacing: 16,
                                           horizontalMargin: 12,
                                           headingRowColor:
                                               WidgetStateProperty.all(
@@ -937,12 +1161,17 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
                                             const DataColumn(
                                                 label: Text('Wagelist No.')),
                                             const DataColumn(
+                                                label: Text('Wagelist Amt')),
+                                            const DataColumn(
                                                 label: Text('FTO Number')),
+                                            const DataColumn(
+                                                label: Text('FTO Amt')),
+                                            const DataColumn(
+                                                label: Text('Match')),
                                             const DataColumn(
                                                 label: Text('Date')),
                                             const DataColumn(
-                                                label:
-                                                    Text('FTO Sanction No.')),
+                                                label: Text('Sanction No.')),
                                             const DataColumn(
                                                 label: Text('FTO Copy')),
                                             if (!widget.readOnly || _canDelete)
@@ -965,8 +1194,26 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
                                                 )),
                                                 DataCell(SelectableText(
                                                     item.wagelistNumber)),
+                                                DataCell(Text(
+                                                  item.wagelistAmount.isEmpty
+                                                      ? '-'
+                                                      : '₹${item.wagelistAmount}',
+                                                  style: const TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.w600),
+                                                )),
                                                 DataCell(SelectableText(
                                                     item.ftoNumber)),
+                                                DataCell(Text(
+                                                  item.ftoAmount.isEmpty
+                                                      ? '-'
+                                                      : '₹${item.ftoAmount}',
+                                                  style: const TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.w600),
+                                                )),
+                                                DataCell(
+                                                    _buildMatchBadge(item)),
                                                 DataCell(Text(item.ftoDate)),
                                                 DataCell(SelectableText(
                                                   item.ftoSanctionNumber.isEmpty

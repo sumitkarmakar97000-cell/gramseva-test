@@ -760,7 +760,10 @@ class ExcelService {
       'SL',
       'Scheme Code',
       'Wagelist Number',
+      'Wagelist Amount',
       'FTO Number',
+      'FTO Amount',
+      'Amount Match Status',
       'Date',
       'FTO Sanction Number',
       'FTO Copy',
@@ -782,10 +785,23 @@ class ExcelService {
           .cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: rowIdx))
           .value = IntCellValue(i + 1);
 
+      String matchText = '-';
+      if (r.hasBothAmounts) {
+        if (r.isAmountMatched) {
+          matchText = 'Matched';
+        } else {
+          matchText =
+              'Mismatch (Diff: ${r.amountDifference!.toStringAsFixed(2)})';
+        }
+      }
+
       final vals = [
         r.schemeCode,
         r.wagelistNumber,
+        r.wagelistAmount,
         r.ftoNumber,
+        r.ftoAmount,
+        matchText,
         r.ftoDate,
         r.ftoSanctionNumber,
         r.hasFtoCopy
