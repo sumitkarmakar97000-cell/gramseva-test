@@ -148,33 +148,62 @@ class FirestoreService {
 
   // -------------------- Admin Summary (.count() Aggregation) --------------------
 
+  Future<int> _safeCount(Future<int> Function() loader) async {
+    try {
+      return await loader();
+    } catch (_) {
+      return 0;
+    }
+  }
+
   Future<AdminSummaryCounts> fetchAdminSummaryCounts({
     required String gpId,
     required String activeBatchId,
   }) async {
     final results = await Future.wait([
-      _jobCardsRef(gpId).count().get(),
-      _db
-          .collection('users')
-          .where('panchayatId', isEqualTo: gpId)
-          .where('role', whereIn: UserModel.gpTeamRoles)
-          .count()
-          .get(),
-      _selectionsRef(gpId)
-          .where('batchId', isEqualTo: activeBatchId)
-          .count()
-          .get(),
-      _schemeEntriesRef(gpId)
-          .where('status', isEqualTo: 'submitted_by_user')
-          .count()
-          .get(),
+      _safeCount(() async {
+        final agg = await _jobCardsRef(gpId).count().get();
+        return agg.count ?? 0;
+      }),
+      _safeCount(() async {
+        final snap = await _db
+            .collection('users')
+            .where('panchayatId', isEqualTo: gpId)
+            .get();
+        return snap.docs.where((d) {
+          final role = (d.data()['role'] ?? '').toString().trim().toLowerCase();
+          return UserModel.gpTeamRoles.contains(role);
+        }).length;
+      }),
+      _safeCount(() async {
+        final agg = await _selectionsRef(gpId)
+            .where('batchId', isEqualTo: activeBatchId)
+            .count()
+            .get();
+        final c = agg.count ?? 0;
+        if (c > 0 || activeBatchId != 'default') return c;
+        // Fallback for legacy default-batch selections without batchId field
+        final allSnap = await _selectionsRef(gpId).get();
+        return allSnap.docs
+            .where((d) =>
+                !d.data().containsKey('batchId') ||
+                d.data()['batchId'] == 'default')
+            .length;
+      }),
+      _safeCount(() async {
+        final agg = await _schemeEntriesRef(gpId)
+            .where('status', isEqualTo: 'submitted_by_user')
+            .count()
+            .get();
+        return agg.count ?? 0;
+      }),
     ]);
 
     return AdminSummaryCounts(
-      jobCardsCount: results[0].count ?? 0,
-      usersCount: results[1].count ?? 0,
-      batchSelectionsCount: results[2].count ?? 0,
-      pendingSchemesCount: results[3].count ?? 0,
+      jobCardsCount: results[0],
+      usersCount: results[1],
+      batchSelectionsCount: results[2],
+      pendingSchemesCount: results[3],
     );
   }
 
@@ -391,7 +420,6 @@ class FirestoreService {
     return _db
         .collection('users')
         .where('panchayatId', isEqualTo: gpId)
-        .where('role', whereIn: UserModel.gpTeamRoles)
         .snapshots();
   }
 

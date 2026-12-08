@@ -293,12 +293,16 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: _firestoreService.watchPanchayatUsers(widget.panchayat.id),
         builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return Center(child: Text('Error: ${snapshot.error}'));
+          }
           if (!snapshot.hasData) {
             return const Center(child: CircularProgressIndicator());
           }
 
           final users = snapshot.data!.docs
               .map((doc) => UserModel.fromMap(doc.data(), doc.id))
+              .where((u) => UserModel.gpTeamRoles.contains(u.role))
               .toList();
 
           return Column(

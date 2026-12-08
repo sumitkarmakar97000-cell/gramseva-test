@@ -125,10 +125,11 @@ class AuthService {
       final existingUsersSnap = await _db
           .collection('users')
           .where('panchayatId', isEqualTo: panchayat.id)
-          .where('role', whereIn: UserModel.gpTeamRoles)
-          .count()
           .get();
-      final currentCount = existingUsersSnap.count ?? 0;
+      final currentCount = existingUsersSnap.docs.where((d) {
+        final r = (d.data()['role'] ?? '').toString().trim().toLowerCase();
+        return UserModel.gpTeamRoles.contains(r);
+      }).length;
       final limit = panchayat.effectiveMaxUsers;
       if (currentCount >= limit) {
         throw Exception(
