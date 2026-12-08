@@ -43,6 +43,7 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
   final _tableScrollCtrl = ScrollController();
 
   String _searchQuery = '';
+  bool _showWagelistSummary = false;
   String? _editingId;
   bool _editingHadFtoCopy = false;
   bool _removeExistingFtoCopy = false;
@@ -409,11 +410,31 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
     return '₹${fmt.format(amount)}';
   }
 
-  Widget _buildMatchBadge(PaymentMonitoringModel item) {
-    if (!item.hasBothAmounts) {
+  Widget _buildGroupMatchBadge(WagelistGroupSummary? group) {
+    if (group == null) return const Text('-');
+    if (group.hasConflictingWagelistAmounts) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: Colors.amber.shade100,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Text(
+          'WL Amt Conflict',
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.bold,
+            color: Colors.orange.shade900,
+          ),
+        ),
+      );
+    }
+    if (!group.canCompare) {
       return const Text('-');
     }
-    if (item.isAmountMatched) {
+
+    final multiTag = group.ftoCount > 1 ? ' (${group.ftoCount} FTOs)' : '';
+    if (group.isMatched) {
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         decoration: BoxDecoration(
@@ -421,7 +442,7 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
           borderRadius: BorderRadius.circular(12),
         ),
         child: Text(
-          'Matched ✓',
+          'Matched$multiTag ✓',
           style: TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.bold,
@@ -430,7 +451,7 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
         ),
       );
     }
-    final diff = item.amountDifference!;
+    final diff = group.difference!;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
@@ -438,7 +459,7 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
         borderRadius: BorderRadius.circular(12),
       ),
       child: Text(
-        'Mismatch (${diff >= 0 ? '+' : ''}${diff.toStringAsFixed(0)})',
+        'Mismatch$multiTag (${diff >= 0 ? '+' : ''}${diff.toStringAsFixed(0)})',
         style: TextStyle(
           fontSize: 11,
           fontWeight: FontWeight.bold,
@@ -448,15 +469,37 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
     );
   }
 
-  Widget _buildEntryFormCard(BuildContext context) {
+  Widget _buildEntryFormCard(
+    BuildContext context,
+    Map<String, WagelistGroupSummary> existingGroups,
+  ) {
     const tealPrimary = Color(0xFF0F766E);
     final hasFileSelected = _pickedFtoBase64 != null ||
         (_editingId != null && _editingHadFtoCopy && !_removeExistingFtoCopy);
 
-    final wAmt = PaymentMonitoringModel.parseAmount(_wagelistAmountCtrl.text);
-    final fAmt = PaymentMonitoringModel.parseAmount(_ftoAmountCtrl.text);
-    final bool showLiveCompare = wAmt != null && fAmt != null;
-    final double liveDiff = showLiveCompare ? (wAmt - fAmt) : 0;
+    final draftKey =
+        '${_schemeCodeCtrl.text.trim().toLowerCase()}||${_wagelistCtrl.text.trim().toLowerCase()}';
+    final existingGroup = existingGroups[draftKey];
+
+    final otherFtoRows = existingGroup == null
+        ? const <PaymentMonitoringModel>[]
+        : existingGroup.rows.where((r) => r.id != _editingId).toList();
+    double otherFtoSum = 0;
+    for (final r in otherFtoRows) {
+      otherFtoSum += r.ftoAmountValue ?? 0;
+    }
+
+    final enteredWlAmt =
+        PaymentMonitoringModel.parseAmount(_wagelistAmountCtrl.text);
+    final effectiveWlAmt = enteredWlAmt ?? existingGroup?.wagelistAmount;
+    final enteredFtoAmt =
+        PaymentMonitoringModel.parseAmount(_ftoAmountCtrl.text);
+    final combinedFtoAmt = otherFtoSum + (enteredFtoAmt ?? 0);
+
+    final bool showLiveCompare = effectiveWlAmt != null &&
+        (enteredFtoAmt != null || otherFtoRows.isNotEmpty);
+    final double liveDiff =
+        showLiveCompare ? (effectiveWlAmt - combinedFtoAmt) : 0;
     final bool liveMatched = showLiveCompare && liveDiff.abs() < 0.01;
 
     return Card(
@@ -517,6 +560,7 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
                       width: fieldWidth,
                       child: TextField(
                         controller: _schemeCodeCtrl,
+                        onChanged: (_) => setState(() {}),
                         decoration: const InputDecoration(
                           labelText: 'Scheme Code *',
                           hintText: 'যেমন: WB-09-012-006/2026-01',
@@ -548,6 +592,7 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
                       width: fieldWidth,
                       child: TextField(
                         controller: _wagelistCtrl,
+                        onChanged: (_) => setState(() {}),
                         decoration: const InputDecoration(
                           labelText: 'Wagelist Number *',
                           hintText: 'যেমন: WL-123456',
@@ -710,9 +755,13 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        liveMatched
-                            ? 'Wagelist Amount (${_fmtCurrency(wAmt)}) এবং FTO Amount (${_fmtCurrency(fAmt)}) সম্পূর্ণ মিলেছে ✓'
-                            : 'সতর্কতা: Wagelist (${_fmtCurrency(wAmt)}) ও FTO (${_fmtCurrency(fAmt)}) মিলছে না! পার্থক্য: ${_fmtCurrency(liveDiff.abs())}',
+                        otherFtoRows.isNotEmpty
+                            ? (liveMatched
+                                ? 'এই Wagelist-এ আগের ${otherFtoRows.length}টি FTO (${_fmtCurrency(otherFtoSum)}) + বর্তমান FTO = মোট ${_fmtCurrency(combinedFtoAmt)}, যা Wagelist Amount (${_fmtCurrency(effectiveWlAmt)})-এর সাথে সম্পূর্ণ মিলেছে ✓'
+                                : 'এই Wagelist-এ আগের ${otherFtoRows.length}টি FTO (${_fmtCurrency(otherFtoSum)}) + বর্তমান FTO = মোট ${_fmtCurrency(combinedFtoAmt)} (Wagelist: ${_fmtCurrency(effectiveWlAmt)}, পার্থক্য: ${_fmtCurrency(liveDiff.abs())})')
+                            : (liveMatched
+                                ? 'Wagelist Amount (${_fmtCurrency(effectiveWlAmt)}) এবং FTO Amount (${_fmtCurrency(combinedFtoAmt)}) সম্পূর্ণ মিলেছে ✓'
+                                : 'সতর্কতা: Wagelist (${_fmtCurrency(effectiveWlAmt)}) ও FTO (${_fmtCurrency(combinedFtoAmt)}) মিলছে না! পার্থক্য: ${_fmtCurrency(liveDiff.abs())}'),
                         style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w600,
@@ -761,6 +810,133 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
     );
   }
 
+  Widget _buildWagelistSummaryView(List<WagelistGroupSummary> groupList) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 760) {
+          return ListView.separated(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: groupList.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 10),
+            itemBuilder: (context, index) {
+              final g = groupList[index];
+              return Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFAFAFA),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.grey.shade300),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${g.wagelistNumber} (${g.schemeCode})',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13.5,
+                            ),
+                          ),
+                        ),
+                        _buildGroupMatchBadge(g),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Wagelist Amt: ${g.wagelistAmount == null ? '-' : _fmtCurrency(g.wagelistAmount!)} • Total FTO (${g.ftoCount}): ${_fmtCurrency(g.ftoTotalAmount)}',
+                      style: const TextStyle(fontSize: 12.5),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'FTOs: ${g.rows.map((e) => '${e.ftoNumber}${e.ftoAmount.isNotEmpty ? ' (₹${e.ftoAmount})' : ''}').join(', ')}',
+                      style:
+                          TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                    ),
+                  ],
+                ),
+              );
+            },
+          );
+        }
+
+        return Scrollbar(
+          controller: _tableScrollCtrl,
+          thumbVisibility: true,
+          child: SingleChildScrollView(
+            controller: _tableScrollCtrl,
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.only(bottom: 10),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minWidth: constraints.maxWidth),
+              child: DataTable(
+                columnSpacing: 18,
+                horizontalMargin: 12,
+                headingRowColor: WidgetStateProperty.all(Colors.teal.shade50),
+                border: TableBorder.all(
+                  color: Colors.grey.shade300,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                columns: const [
+                  DataColumn(label: Text('SL')),
+                  DataColumn(label: Text('Scheme Code')),
+                  DataColumn(label: Text('Wagelist No.')),
+                  DataColumn(label: Text('Wagelist Amt')),
+                  DataColumn(label: Text('FTOs Count')),
+                  DataColumn(label: Text('FTO Numbers & Amounts')),
+                  DataColumn(label: Text('Combined FTO Amt')),
+                  DataColumn(label: Text('Reconciliation')),
+                ],
+                rows: List.generate(groupList.length, (index) {
+                  final g = groupList[index];
+                  return DataRow(
+                    cells: [
+                      DataCell(Text('${index + 1}')),
+                      DataCell(SelectableText(
+                        g.schemeCode,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      )),
+                      DataCell(SelectableText(g.wagelistNumber)),
+                      DataCell(Text(
+                        g.wagelistAmount == null
+                            ? '-'
+                            : _fmtCurrency(g.wagelistAmount!),
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      )),
+                      DataCell(Text('${g.ftoCount}')),
+                      DataCell(
+                        SizedBox(
+                          width: 260,
+                          child: Text(
+                            g.rows
+                                .map((e) =>
+                                    '${e.ftoNumber}${e.ftoAmount.isNotEmpty ? ' (₹${e.ftoAmount})' : ''}')
+                                .join('\n'),
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      ),
+                      DataCell(Text(
+                        g.hasAnyFtoAmount
+                            ? _fmtCurrency(g.ftoTotalAmount)
+                            : '-',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      )),
+                      DataCell(_buildGroupMatchBadge(g)),
+                    ],
+                  );
+                }),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     const tealPrimary = Color(0xFF0F766E);
@@ -788,23 +964,28 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
         stream: _firestoreService.watchPaymentMonitoring(widget.panchayat.id),
         builder: (context, snap) {
           final allRecords = snap.data ?? const <PaymentMonitoringModel>[];
+          final allGroups = WagelistGroupSummary.groupRecords(allRecords);
+
           final lowerQ = _searchQuery.toLowerCase();
           final filtered = lowerQ.isEmpty
               ? allRecords
               : allRecords.where((r) => r.matchesQuery(lowerQ)).toList();
 
+          final filteredGroups = WagelistGroupSummary.groupRecords(filtered);
+
+          // Sum unique Wagelist amounts once per (Scheme, Wagelist) group
           double totalWagelist = 0;
           double totalFto = 0;
-          int matchedCount = 0;
-          int mismatchCount = 0;
-          for (final r in filtered) {
-            totalWagelist += r.wagelistAmountValue ?? 0;
-            totalFto += r.ftoAmountValue ?? 0;
-            if (r.hasBothAmounts) {
-              if (r.isAmountMatched) {
-                matchedCount++;
+          int matchedGroupsCount = 0;
+          int mismatchGroupsCount = 0;
+          for (final g in filteredGroups.values) {
+            totalWagelist += g.wagelistAmount ?? 0;
+            totalFto += g.ftoTotalAmount;
+            if (g.canCompare) {
+              if (g.isMatched) {
+                matchedGroupsCount++;
               } else {
-                mismatchCount++;
+                mismatchGroupsCount++;
               }
             }
           }
@@ -818,7 +999,7 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (!widget.readOnly) ...[
-                      _buildEntryFormCard(context),
+                      _buildEntryFormCard(context, allGroups),
                       const SizedBox(height: 16),
                     ],
 
@@ -840,24 +1021,44 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
                                 Text(
-                                  'Payment & FTO List (${filtered.length} টি)',
+                                  'Payment & FTO List (${filtered.length} টি FTO • ${filteredGroups.length} টি Wagelist)',
                                   style: const TextStyle(
-                                    fontSize: 16.5,
+                                    fontSize: 16,
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
-                                ElevatedButton.icon(
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: Colors.green.shade700,
-                                    foregroundColor: Colors.white,
-                                  ),
-                                  icon: const Icon(Icons.table_view, size: 18),
-                                  label: Text(_exporting
-                                      ? 'Generating...'
-                                      : 'Download Excel (.xlsx)'),
-                                  onPressed: (filtered.isEmpty || _exporting)
-                                      ? null
-                                      : () => _downloadExcel(filtered),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: [
+                                    ChoiceChip(
+                                      label: const Text('All FTO Rows'),
+                                      selected: !_showWagelistSummary,
+                                      onSelected: (_) => setState(
+                                          () => _showWagelistSummary = false),
+                                    ),
+                                    ChoiceChip(
+                                      label: const Text('Wagelist Summary'),
+                                      selected: _showWagelistSummary,
+                                      onSelected: (_) => setState(
+                                          () => _showWagelistSummary = true),
+                                    ),
+                                    ElevatedButton.icon(
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: Colors.green.shade700,
+                                        foregroundColor: Colors.white,
+                                      ),
+                                      icon: const Icon(Icons.table_view,
+                                          size: 18),
+                                      label: Text(_exporting
+                                          ? 'Generating...'
+                                          : 'Download Excel (.xlsx)'),
+                                      onPressed:
+                                          (filtered.isEmpty || _exporting)
+                                              ? null
+                                              : () => _downloadExcel(filtered),
+                                    ),
+                                  ],
                                 ),
                               ],
                             ),
@@ -891,12 +1092,12 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
                                       ),
                                     ),
                                   ),
-                                  if (matchedCount > 0)
+                                  if (matchedGroupsCount > 0)
                                     Chip(
                                       visualDensity: VisualDensity.compact,
                                       backgroundColor: Colors.green.shade100,
                                       label: Text(
-                                        'Matched: $matchedCount',
+                                        'Matched Wagelists: $matchedGroupsCount',
                                         style: TextStyle(
                                           fontWeight: FontWeight.bold,
                                           fontSize: 12,
@@ -904,12 +1105,12 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
                                         ),
                                       ),
                                     ),
-                                  if (mismatchCount > 0)
+                                  if (mismatchGroupsCount > 0)
                                     Chip(
                                       visualDensity: VisualDensity.compact,
                                       backgroundColor: Colors.red.shade100,
                                       label: Text(
-                                        'Mismatch: $mismatchCount',
+                                        'Mismatch Wagelists: $mismatchGroupsCount',
                                         style: TextStyle(
                                           fontWeight: FontWeight.bold,
                                           fontSize: 12,
@@ -974,6 +1175,9 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
                                   ),
                                 ),
                               )
+                            else if (_showWagelistSummary)
+                              _buildWagelistSummaryView(
+                                  filteredGroups.values.toList())
                             else
                               LayoutBuilder(
                                 builder: (context, constraints) {
@@ -987,6 +1191,8 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
                                           const SizedBox(height: 10),
                                       itemBuilder: (context, index) {
                                         final item = filtered[index];
+                                        final grp =
+                                            allGroups[item.wagelistGroupKey];
                                         final isDownloading =
                                             _downloadingRecordId == item.id;
                                         return Container(
@@ -1029,7 +1235,7 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
                                                       ),
                                                     ),
                                                   ),
-                                                  _buildMatchBadge(item),
+                                                  _buildGroupMatchBadge(grp),
                                                 ],
                                               ),
                                               const SizedBox(height: 6),
@@ -1041,7 +1247,8 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
                                               ),
                                               Text(
                                                 'FTO: ${item.ftoNumber}'
-                                                '${item.ftoAmount.isNotEmpty ? ' (₹${item.ftoAmount})' : ''}',
+                                                '${item.ftoAmount.isNotEmpty ? ' (₹${item.ftoAmount})' : ''}'
+                                                '${grp != null && grp.ftoCount > 1 ? ' • Group Sum: ${_fmtCurrency(grp.ftoTotalAmount)}' : ''}',
                                                 style: const TextStyle(
                                                     fontSize: 12.5),
                                               ),
@@ -1167,7 +1374,7 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
                                             const DataColumn(
                                                 label: Text('FTO Amt')),
                                             const DataColumn(
-                                                label: Text('Match')),
+                                                label: Text('WL Match')),
                                             const DataColumn(
                                                 label: Text('Date')),
                                             const DataColumn(
@@ -1181,6 +1388,8 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
                                           rows: List.generate(filtered.length,
                                               (index) {
                                             final item = filtered[index];
+                                            final grp = allGroups[
+                                                item.wagelistGroupKey];
                                             final isDownloading =
                                                 _downloadingRecordId == item.id;
                                             return DataRow(
@@ -1213,7 +1422,7 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
                                                           FontWeight.w600),
                                                 )),
                                                 DataCell(
-                                                    _buildMatchBadge(item)),
+                                                    _buildGroupMatchBadge(grp)),
                                                 DataCell(Text(item.ftoDate)),
                                                 DataCell(SelectableText(
                                                   item.ftoSanctionNumber.isEmpty

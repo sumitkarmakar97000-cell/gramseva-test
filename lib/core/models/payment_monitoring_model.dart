@@ -46,21 +46,8 @@ class PaymentMonitoringModel {
   double? get wagelistAmountValue => parseAmount(wagelistAmount);
   double? get ftoAmountValue => parseAmount(ftoAmount);
 
-  bool get hasBothAmounts =>
-      wagelistAmountValue != null && ftoAmountValue != null;
-
-  double? get amountDifference {
-    final w = wagelistAmountValue;
-    final f = ftoAmountValue;
-    if (w == null || f == null) return null;
-    return w - f;
-  }
-
-  bool get isAmountMatched {
-    final diff = amountDifference;
-    if (diff == null) return false;
-    return diff.abs() < 0.01;
-  }
+  String get wagelistGroupKey =>
+      '${schemeCode.trim().toLowerCase()}||${wagelistNumber.trim().toLowerCase()}';
 
   bool matchesQuery(String lowerQuery) {
     if (lowerQuery.isEmpty) return true;
@@ -114,5 +101,83 @@ class PaymentMonitoringModel {
       if (isNew) 'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
     };
+  }
+}
+
+class WagelistGroupSummary {
+  final String groupKey;
+  final String schemeCode;
+  final String wagelistNumber;
+  final List<PaymentMonitoringModel> rows;
+  final double? wagelistAmount;
+  final double ftoTotalAmount;
+  final bool hasAnyFtoAmount;
+  final bool hasConflictingWagelistAmounts;
+
+  const WagelistGroupSummary({
+    required this.groupKey,
+    required this.schemeCode,
+    required this.wagelistNumber,
+    required this.rows,
+    required this.wagelistAmount,
+    required this.ftoTotalAmount,
+    required this.hasAnyFtoAmount,
+    required this.hasConflictingWagelistAmounts,
+  });
+
+  bool get canCompare =>
+      wagelistAmount != null &&
+      hasAnyFtoAmount &&
+      !hasConflictingWagelistAmounts;
+
+  double? get difference =>
+      canCompare ? (wagelistAmount! - ftoTotalAmount) : null;
+
+  bool get isMatched => canCompare && difference!.abs() < 0.01;
+
+  int get ftoCount => rows.length;
+
+  static Map<String, WagelistGroupSummary> groupRecords(
+      List<PaymentMonitoringModel> records) {
+    final Map<String, List<PaymentMonitoringModel>> grouped = {};
+    for (final r in records) {
+      grouped.putIfAbsent(r.wagelistGroupKey, () => []).add(r);
+    }
+
+    final Map<String, WagelistGroupSummary> result = {};
+    grouped.forEach((key, rows) {
+      double? wlAmount;
+      bool conflict = false;
+      double ftoSum = 0;
+      bool hasFto = false;
+
+      for (final r in rows) {
+        final w = r.wagelistAmountValue;
+        if (w != null) {
+          if (wlAmount == null) {
+            wlAmount = w;
+          } else if ((wlAmount - w).abs() >= 0.01) {
+            conflict = true;
+          }
+        }
+        final f = r.ftoAmountValue;
+        if (f != null) {
+          ftoSum += f;
+          hasFto = true;
+        }
+      }
+
+      result[key] = WagelistGroupSummary(
+        groupKey: key,
+        schemeCode: rows.first.schemeCode,
+        wagelistNumber: rows.first.wagelistNumber,
+        rows: rows,
+        wagelistAmount: wlAmount,
+        ftoTotalAmount: ftoSum,
+        hasAnyFtoAmount: hasFto,
+        hasConflictingWagelistAmounts: conflict,
+      );
+    });
+    return result;
   }
 }

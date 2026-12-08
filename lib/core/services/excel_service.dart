@@ -756,6 +756,8 @@ class ExcelService {
       horizontalAlign: HorizontalAlign.Center,
     );
 
+    final groups = WagelistGroupSummary.groupRecords(records);
+
     const headers = [
       'SL',
       'Scheme Code',
@@ -763,7 +765,8 @@ class ExcelService {
       'Wagelist Amount',
       'FTO Number',
       'FTO Amount',
-      'Amount Match Status',
+      'Wagelist FTO Total',
+      'Wagelist Match Status',
       'Date',
       'FTO Sanction Number',
       'FTO Copy',
@@ -780,18 +783,21 @@ class ExcelService {
 
     for (int i = 0; i < records.length; i++) {
       final r = records[i];
+      final g = groups[r.wagelistGroupKey];
       final rowIdx = i + 1;
       sheet
           .cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: rowIdx))
           .value = IntCellValue(i + 1);
 
       String matchText = '-';
-      if (r.hasBothAmounts) {
-        if (r.isAmountMatched) {
-          matchText = 'Matched';
-        } else {
-          matchText =
-              'Mismatch (Diff: ${r.amountDifference!.toStringAsFixed(2)})';
+      if (g != null) {
+        if (g.hasConflictingWagelistAmounts) {
+          matchText = 'Wagelist Amount Conflict';
+        } else if (g.canCompare) {
+          final suffix = g.ftoCount > 1 ? ' (${g.ftoCount} FTOs)' : '';
+          matchText = g.isMatched
+              ? 'Matched$suffix'
+              : 'Mismatch$suffix (Diff: ${g.difference!.toStringAsFixed(2)})';
         }
       }
 
@@ -801,6 +807,9 @@ class ExcelService {
         r.wagelistAmount,
         r.ftoNumber,
         r.ftoAmount,
+        g != null && g.hasAnyFtoAmount
+            ? g.ftoTotalAmount.toStringAsFixed(2)
+            : '',
         matchText,
         r.ftoDate,
         r.ftoSanctionNumber,
@@ -815,6 +824,59 @@ class ExcelService {
 
       for (int c = 0; c < vals.length; c++) {
         sheet
+            .cell(CellIndex.indexByColumnRow(
+                columnIndex: c + 1, rowIndex: rowIdx))
+            .value = TextCellValue(vals[c]);
+      }
+    }
+
+    // Second sheet: Wagelist-level consolidated summary
+    final Sheet summarySheet = excel['Wagelist_Summary'];
+    const summaryHeaders = [
+      'SL',
+      'Scheme Code',
+      'Wagelist Number',
+      'Wagelist Amount',
+      'Total FTOs',
+      'FTO Numbers',
+      'Total FTO Amount',
+      'Match Status',
+    ];
+    for (int i = 0; i < summaryHeaders.length; i++) {
+      final cell = summarySheet
+          .cell(CellIndex.indexByColumnRow(columnIndex: i, rowIndex: 0));
+      cell.value = TextCellValue(summaryHeaders[i]);
+      cell.cellStyle = headerStyle;
+    }
+
+    final groupList = groups.values.toList();
+    for (int i = 0; i < groupList.length; i++) {
+      final g = groupList[i];
+      final rowIdx = i + 1;
+      summarySheet
+          .cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: rowIdx))
+          .value = IntCellValue(i + 1);
+
+      String statusText = '-';
+      if (g.hasConflictingWagelistAmounts) {
+        statusText = 'Wagelist Amount Conflict';
+      } else if (g.canCompare) {
+        statusText = g.isMatched
+            ? 'Matched'
+            : 'Mismatch (Diff: ${g.difference!.toStringAsFixed(2)})';
+      }
+
+      final vals = [
+        g.schemeCode,
+        g.wagelistNumber,
+        g.wagelistAmount?.toStringAsFixed(2) ?? '',
+        '${g.ftoCount}',
+        g.rows.map((e) => e.ftoNumber).join(', '),
+        g.hasAnyFtoAmount ? g.ftoTotalAmount.toStringAsFixed(2) : '',
+        statusText,
+      ];
+      for (int c = 0; c < vals.length; c++) {
+        summarySheet
             .cell(CellIndex.indexByColumnRow(
                 columnIndex: c + 1, rowIndex: rowIdx))
             .value = TextCellValue(vals[c]);
