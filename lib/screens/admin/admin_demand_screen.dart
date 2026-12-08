@@ -31,6 +31,9 @@ class _AdminDemandScreenState extends State<AdminDemandScreen> {
   AdminSummaryCounts? _counts;
   bool _loading = true;
   bool _exporting = false;
+  bool _isChunked = true;
+  bool _optimizing = false;
+  double _optimizeProgress = 0.0;
   String? _lastBatchId;
 
   @override
@@ -42,19 +45,63 @@ class _AdminDemandScreenState extends State<AdminDemandScreen> {
   Future<void> _refreshCounts(String batchId) async {
     setState(() => _loading = true);
     try {
-      final counts = await _firestoreService.fetchAdminSummaryCounts(
-        gpId: widget.panchayat.id,
-        activeBatchId: batchId,
-      );
+      final results = await Future.wait([
+        _firestoreService.fetchAdminSummaryCounts(
+          gpId: widget.panchayat.id,
+          activeBatchId: batchId,
+        ),
+        _firestoreService.isMasterCardsChunked(widget.panchayat.id),
+      ]);
       if (mounted) {
         setState(() {
-          _counts = counts;
+          _counts = results[0] as AdminSummaryCounts;
+          _isChunked = results[1] as bool;
           _lastBatchId = batchId;
           _loading = false;
         });
       }
     } catch (_) {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _optimizeToChunks(PanchayatModel liveGp) async {
+    if (_optimizing) return;
+    setState(() {
+      _optimizing = true;
+      _optimizeProgress = 0.0;
+    });
+    try {
+      final migrated =
+          await _firestoreService.migrateLegacyMasterCardsToChunks(
+        liveGp.id,
+        actor: widget.adminUser,
+        onProgress: (p) {
+          if (mounted) setState(() => _optimizeProgress = p);
+        },
+      );
+      await _refreshCounts(liveGp.effectiveBatchId);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Colors.green.shade700,
+          content: Text(
+            migrated == 0
+                ? 'কোনো Legacy কার্ড পাওয়া যায়নি।'
+                : 'সফল! $migrated টি Job Card এখন Fast Chunk মোডে কনভার্ট হয়েছে (৭০০ গুণ কম Read খরচ)।',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Colors.red,
+          content: Text('Optimize Error: $e'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _optimizing = false);
     }
   }
 
@@ -233,6 +280,83 @@ class _AdminDemandScreenState extends State<AdminDemandScreen> {
                       ),
                     ),
                     const SizedBox(height: 14),
+
+                    if (_counts?.errorNote != null) ...[
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.amber.shade50,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: Colors.amber.shade400),
+                        ),
+                        child: Text(
+                          'Count Sync Info: ${_counts!.errorNote}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.orange.shade900,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    if (!_loading &&
+                        !_isChunked &&
+                        (_counts?.jobCardsCount ?? 0) > 0) ...[
+                      Card(
+                        color: Colors.blue.shade50,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          side: BorderSide(color: Colors.blue.shade200),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(Icons.bolt, color: Colors.blue.shade800),
+                                  const SizedBox(width: 8),
+                                  const Expanded(
+                                    child: Text(
+                                      'Firebase Quota বাঁচাতে Master Data Optimize করুন',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 14,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              const Text(
+                                'বর্তমানে প্রতিটি কার্ড আলাদা ডকুমেন্টে আছে। ১-ক্লিকে Chunk মোডে নিলে প্রতি লগইনে ৭,০০০+ Read-এর বদলে মাত্র ~১০টি Read খরচ হবে।',
+                                style: TextStyle(fontSize: 12.5),
+                              ),
+                              if (_optimizing) ...[
+                                const SizedBox(height: 10),
+                                LinearProgressIndicator(
+                                    value: _optimizeProgress),
+                              ] else ...[
+                                const SizedBox(height: 10),
+                                ElevatedButton.icon(
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: Colors.blue.shade700,
+                                    foregroundColor: Colors.white,
+                                  ),
+                                  icon: const Icon(Icons.auto_fix_high,
+                                      size: 18),
+                                  label: const Text(
+                                      'OPTIMIZE TO FAST CHUNKS (1-CLICK)'),
+                                  onPressed: () => _optimizeToChunks(liveGp),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                    ],
 
                     // KPI Cards
                     Row(

@@ -48,6 +48,12 @@ class FirestoreService {
   CollectionReference<Map<String, dynamic>> _jobCardsRef(String gpId) =>
       _gpDoc(gpId).collection('job_cards');
 
+  CollectionReference<Map<String, dynamic>> _masterChunksRef(String gpId) =>
+      _gpDoc(gpId).collection('job_cards_chunks');
+
+  static final Map<String, ({int version, List<JobCardModel> cards})>
+      _masterMemoryCache = {};
+
   CollectionReference<Map<String, dynamic>> _selectionsRef(String gpId) =>
       _gpDoc(gpId).collection('selections');
 
@@ -170,6 +176,14 @@ class FirestoreService {
     final errors = <String>[];
     final results = await Future.wait([
       _safeCount('jobCards', errors, () async {
+        try {
+          final metaDoc = await _masterChunksRef(gpId).doc('meta').get();
+          if (metaDoc.exists && metaDoc.data() != null) {
+            return (metaDoc.data()!['totalCards'] as num?)?.toInt() ?? 0;
+          }
+        } catch (_) {
+          // Fallback to legacy job_cards count if chunks/rules aren't active yet
+        }
         final agg = await _jobCardsRef(gpId).count().get();
         return agg.count ?? 0;
       }),
@@ -228,7 +242,171 @@ class FirestoreService {
     );
   }
 
-  // -------------------- Job Cards + Smart Local Caching --------------------
+  // -------------------- Job Cards (Chunked + Smart Local Caching) --------------------
+
+  String _masterChunkDocId(int index) =>
+      'chunk_${index.toString().padLeft(4, '0')}';
+
+  Future<bool> isMasterCardsChunked(String gpId) async {
+    try {
+      final doc = await _masterChunksRef(gpId).doc('meta').get();
+      return doc.exists && doc.data() != null;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<List<JobCardModel>?> _fetchChunkedMasterCards(String gpId) async {
+    try {
+      final metaDoc = await _masterChunksRef(gpId).doc('meta').get();
+      if (!metaDoc.exists || metaDoc.data() == null) return null;
+
+      final meta = metaDoc.data()!;
+      final totalCards = (meta['totalCards'] as num?)?.toInt() ?? 0;
+      final metaVersion = (meta['version'] as num?)?.toInt();
+      if (totalCards == 0) return const [];
+
+      final snap = await _masterChunksRef(gpId).get();
+      final chunkDocs = snap.docs
+          .where((d) => d.id.startsWith('chunk_'))
+          .toList()
+        ..sort((a, b) {
+          final ai = (a.data()['index'] as num?)?.toInt() ?? 0;
+          final bi = (b.data()['index'] as num?)?.toInt() ?? 0;
+          return ai.compareTo(bi);
+        });
+
+      final cards = <JobCardModel>[];
+      for (final doc in chunkDocs) {
+        final data = doc.data();
+        final docVer = (data['version'] as num?)?.toInt();
+        if (metaVersion != null && docVer != null && docVer != metaVersion) {
+          continue;
+        }
+        final items = data['items'];
+        if (items is List) {
+          for (final raw in items) {
+            if (raw is Map) {
+              final jc = (raw['jc'] ?? '').toString();
+              final n = (raw['n'] ?? '').toString();
+              final s = (raw['s'] ?? '').toString();
+              final id = (raw['id'] ?? normalizeDocId(jc, n)).toString();
+              cards.add(JobCardModel(
+                id: id,
+                jobCardNumber: jc,
+                name: n,
+                sansad: s,
+              ));
+            }
+          }
+        }
+      }
+      return cards;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _saveMasterCache(
+      String gpId, int masterVersion, List<JobCardModel> cards) async {
+    _masterMemoryCache[gpId] = (version: masterVersion, cards: cards);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final encoded = jsonEncode(cards.map((c) => c.toCacheJson()).toList());
+      await prefs.setString('cards_cache_$gpId', encoded);
+      await prefs.setInt('cards_ver_$gpId', masterVersion);
+    } catch (_) {
+      // Ignore storage quota errors
+    }
+  }
+
+  Future<void> _writeMasterCardChunks(
+    String gpId,
+    List<JobCardModel> cards, {
+    void Function(double)? onProgress,
+  }) async {
+    final metaDoc = await _masterChunksRef(gpId).doc('meta').get();
+    final nextVersion =
+        ((metaDoc.data()?['version'] as num?)?.toInt() ?? 0) + 1;
+
+    final existingSnap = await _masterChunksRef(gpId).get();
+    final existingChunkIds = existingSnap.docs
+        .where((d) => d.id.startsWith('chunk_'))
+        .map((d) => d.id)
+        .toSet();
+
+    const int cardsPerChunk = 800;
+    const int chunksPerBatch = 8;
+    final int total = cards.length;
+    final int totalChunks = total == 0 ? 0 : (total / cardsPerChunk).ceil();
+    final newChunkIds = <String>{};
+
+    for (int chunkStart = 0;
+        chunkStart < totalChunks;
+        chunkStart += chunksPerBatch) {
+      final chunkEnd = (chunkStart + chunksPerBatch < totalChunks)
+          ? chunkStart + chunksPerBatch
+          : totalChunks;
+      final batch = _db.batch();
+
+      for (int c = chunkStart; c < chunkEnd; c++) {
+        final startIdx = c * cardsPerChunk;
+        final endIdx =
+            (startIdx + cardsPerChunk < total) ? startIdx + cardsPerChunk : total;
+        final items = cards.sublist(startIdx, endIdx).map((card) {
+          return {
+            'id': card.id,
+            'jc': card.jobCardNumber,
+            'n': card.name,
+            if (card.sansad.isNotEmpty) 's': card.sansad,
+          };
+        }).toList();
+
+        final docId = _masterChunkDocId(c);
+        newChunkIds.add(docId);
+        batch.set(_masterChunksRef(gpId).doc(docId), {
+          'index': c,
+          'version': nextVersion,
+          'count': items.length,
+          'items': items,
+        });
+      }
+
+      await batch.commit();
+      if (totalChunks > 0) {
+        onProgress?.call(chunkEnd / totalChunks);
+      }
+    }
+
+    final leftoverIds = existingChunkIds.difference(newChunkIds).toList();
+    for (int i = 0; i < leftoverIds.length; i += 400) {
+      final end =
+          (i + 400 < leftoverIds.length) ? i + 400 : leftoverIds.length;
+      final delBatch = _db.batch();
+      for (int j = i; j < end; j++) {
+        delBatch.delete(_masterChunksRef(gpId).doc(leftoverIds[j]));
+      }
+      await delBatch.commit();
+    }
+
+    await _masterChunksRef(gpId).doc('meta').set({
+      'totalCards': total,
+      'chunkCount': totalChunks,
+      'version': nextVersion,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+    if (totalChunks == 0) {
+      onProgress?.call(1.0);
+    }
+  }
+
+  Future<List<JobCardModel>> _loadAllCurrentMasterCards(String gpId) async {
+    final chunked = await _fetchChunkedMasterCards(gpId);
+    if (chunked != null) return List<JobCardModel>.from(chunked);
+
+    final snap = await _jobCardsRef(gpId).get();
+    return snap.docs.map((d) => JobCardModel.fromMap(d.data(), d.id)).toList();
+  }
 
   Future<List<JobCardModel>> fetchJobCardsCached(
     PanchayatModel panchayat, {
@@ -239,6 +417,10 @@ class FirestoreService {
     final dataKey = 'cards_cache_$gpId';
 
     if (!forceRefresh) {
+      final mem = _masterMemoryCache[gpId];
+      if (mem != null && mem.version == panchayat.masterVersion) {
+        return mem.cards;
+      }
       try {
         final prefs = await SharedPreferences.getInstance();
         final cachedVersion = prefs.getInt(verKey);
@@ -247,29 +429,30 @@ class FirestoreService {
             cachedRaw != null &&
             cachedRaw.isNotEmpty) {
           final decoded = jsonDecode(cachedRaw) as List<dynamic>;
-          return decoded
+          final cards = decoded
               .map((e) =>
                   JobCardModel.fromCacheJson(Map<String, dynamic>.from(e as Map)))
               .toList();
+          _masterMemoryCache[gpId] =
+              (version: panchayat.masterVersion, cards: cards);
+          return cards;
         }
       } catch (_) {
         // Fallback to Firestore fetch if cache read fails
       }
     }
 
-    final snap = await _jobCardsRef(gpId).get();
-    final cards =
-        snap.docs.map((d) => JobCardModel.fromMap(d.data(), d.id)).toList();
-
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final encoded = jsonEncode(cards.map((c) => c.toCacheJson()).toList());
-      await prefs.setString(dataKey, encoded);
-      await prefs.setInt(verKey, panchayat.masterVersion);
-    } catch (_) {
-      // Ignore quota errors on very large datasets
+    final chunked = await _fetchChunkedMasterCards(gpId);
+    final List<JobCardModel> cards;
+    if (chunked != null) {
+      cards = chunked;
+    } else {
+      final snap = await _jobCardsRef(gpId).get();
+      cards =
+          snap.docs.map((d) => JobCardModel.fromMap(d.data(), d.id)).toList();
     }
 
+    await _saveMasterCache(gpId, panchayat.masterVersion, cards);
     return cards;
   }
 
@@ -280,6 +463,22 @@ class FirestoreService {
   Future<void> clearAllJobCards(String gpId, {UserModel? actor}) async {
     const int batchSize = 450;
     int deleted = 0;
+
+    // Clear chunked master cards
+    while (true) {
+      final chunkSnap = await _masterChunksRef(gpId).limit(batchSize).get();
+      if (chunkSnap.docs.isEmpty) break;
+      final batch = _db.batch();
+      for (final doc in chunkSnap.docs) {
+        if (doc.id.startsWith('chunk_')) {
+          deleted += (doc.data()['count'] as num?)?.toInt() ?? 0;
+        }
+        batch.delete(doc.reference);
+      }
+      await batch.commit();
+    }
+
+    // Clear legacy individual docs if any exist
     while (true) {
       final snap = await _jobCardsRef(gpId).limit(batchSize).get();
       if (snap.docs.isEmpty) break;
@@ -290,6 +489,14 @@ class FirestoreService {
       }
       await batch.commit();
     }
+
+    _masterMemoryCache.remove(gpId);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('cards_cache_$gpId');
+      await prefs.remove('cards_ver_$gpId');
+    } catch (_) {}
+
     await _bumpMasterVersion(gpId);
     if (actor != null) {
       await logActivity(
@@ -301,6 +508,48 @@ class FirestoreService {
     }
   }
 
+  Future<int> migrateLegacyMasterCardsToChunks(
+    String gpId, {
+    UserModel? actor,
+    void Function(double)? onProgress,
+  }) async {
+    final snap = await _jobCardsRef(gpId).get();
+    final cards =
+        snap.docs.map((d) => JobCardModel.fromMap(d.data(), d.id)).toList();
+    if (cards.isEmpty) return 0;
+
+    await _writeMasterCardChunks(
+      gpId,
+      cards,
+      onProgress: (p) => onProgress?.call(p * 0.7),
+    );
+
+    // Delete legacy individual documents so future fetches never read 7k docs
+    const int batchSize = 450;
+    final total = snap.docs.length;
+    for (int i = 0; i < total; i += batchSize) {
+      final end = (i + batchSize < total) ? i + batchSize : total;
+      final batch = _db.batch();
+      for (int j = i; j < end; j++) {
+        batch.delete(snap.docs[j].reference);
+      }
+      await batch.commit();
+      onProgress?.call(0.7 + (end / total) * 0.3);
+    }
+
+    _masterMemoryCache.remove(gpId);
+    await _bumpMasterVersion(gpId);
+    if (actor != null) {
+      await logActivity(
+        gpId,
+        'Master Data Optimized (Chunked)',
+        '${cards.length} টি Job Card Chunk মোডে কনভার্ট হয়েছে।',
+        actor,
+      );
+    }
+    return cards.length;
+  }
+
   Future<Map<String, int>> uploadMasterJobCards(
     String gpId,
     List<Map<String, String>> records,
@@ -310,11 +559,9 @@ class FirestoreService {
     int addedCount = 0;
     int skippedDuplicateCount = 0;
 
-    final existingSnapshot = await _jobCardsRef(gpId).get();
-    final Set<String> existingIds =
-        existingSnapshot.docs.map((doc) => doc.id).toSet();
-
-    final List<Map<String, String>> newRecordsToInsert = [];
+    final existingCards = await _loadAllCurrentMasterCards(gpId);
+    final Set<String> existingIds = existingCards.map((c) => c.id).toSet();
+    final List<JobCardModel> mergedCards = List<JobCardModel>.from(existingCards);
 
     for (final record in records) {
       final cardNo = (record['jobCardNumber'] ?? '').trim();
@@ -327,57 +574,34 @@ class FirestoreService {
         skippedDuplicateCount++;
       } else {
         existingIds.add(docId);
-        newRecordsToInsert.add({
-          'jobCardNumber': cardNo,
-          'name': name,
-          'sansad': sansad,
-        });
-      }
-    }
-
-    const int batchSize = 450;
-    final int total = newRecordsToInsert.length;
-
-    for (int i = 0; i < total; i += batchSize) {
-      final batch = _db.batch();
-      final end = (i + batchSize < total) ? i + batchSize : total;
-      final chunk = newRecordsToInsert.sublist(i, end);
-
-      for (final item in chunk) {
-        final cardNo = item['jobCardNumber']!;
-        final name = item['name']!;
-        final sansad = item['sansad'] ?? '';
-        final docId = normalizeDocId(cardNo, name);
-        final docRef = _jobCardsRef(gpId).doc(docId);
-
-        batch.set(docRef, {
-          'jobCardNumber': cardNo,
-          'name': name,
-          'sansad': sansad,
-          'searchKey':
-              '${cardNo.toLowerCase()} ${name.toLowerCase()} ${sansad.toLowerCase()}',
-          'createdAt': FieldValue.serverTimestamp(),
-          'updatedAt': FieldValue.serverTimestamp(),
-        });
+        mergedCards.add(JobCardModel(
+          id: docId,
+          jobCardNumber: cardNo,
+          name: name,
+          sansad: sansad,
+        ));
         addedCount++;
-      }
-
-      await batch.commit();
-      if (total > 0) {
-        onProgress(end / total);
       }
     }
 
     if (addedCount > 0) {
+      await _writeMasterCardChunks(
+        gpId,
+        mergedCards,
+        onProgress: onProgress,
+      );
+      _masterMemoryCache.remove(gpId);
       await _bumpMasterVersion(gpId);
       if (actor != null) {
         await logActivity(
           gpId,
           'Master Excel Uploaded',
-          'নতুন $addedCount টি Job Card আপলোড হয়েছে (ডুপ্লিকেট বাদ: $skippedDuplicateCount)।',
+          'নতুন $addedCount টি Job Card Chunk মোডে আপলোড হয়েছে (ডুপ্লিকেট বাদ: $skippedDuplicateCount)।',
           actor,
         );
       }
+    } else {
+      onProgress(1.0);
     }
 
     return {
@@ -396,25 +620,28 @@ class FirestoreService {
     UserModel? actor,
   }) async {
     final docId = existingDocId ?? normalizeDocId(jobCardNumber, name);
-    final docRef = _jobCardsRef(gpId).doc(docId);
+    final cards = await _loadAllCurrentMasterCards(gpId);
+    final existingIndex = cards.indexWhere((c) => c.id == docId);
 
-    if (!isEdit) {
-      final exists = await docRef.get();
-      if (exists.exists) {
-        throw Exception('এই Job Card ও নাম ইতিমধ্যে ডাটাবেসে আছে!');
-      }
+    if (!isEdit && existingIndex >= 0) {
+      throw Exception('এই Job Card ও নাম ইতিমধ্যে ডাটাবেসে আছে!');
     }
 
-    await docRef.set({
-      'jobCardNumber': jobCardNumber.trim(),
-      'name': name.trim(),
-      'sansad': sansad.trim(),
-      'searchKey':
-          '${jobCardNumber.trim().toLowerCase()} ${name.trim().toLowerCase()} ${sansad.trim().toLowerCase()}',
-      if (!isEdit) 'createdAt': FieldValue.serverTimestamp(),
-      'updatedAt': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
+    final updated = JobCardModel(
+      id: docId,
+      jobCardNumber: jobCardNumber.trim(),
+      name: name.trim(),
+      sansad: sansad.trim(),
+    );
 
+    if (existingIndex >= 0) {
+      cards[existingIndex] = updated;
+    } else {
+      cards.add(updated);
+    }
+
+    await _writeMasterCardChunks(gpId, cards);
+    _masterMemoryCache.remove(gpId);
     await _bumpMasterVersion(gpId);
     if (actor != null) {
       await logActivity(
@@ -428,7 +655,14 @@ class FirestoreService {
 
   Future<void> deleteJobCard(String gpId, String docId,
       {UserModel? actor}) async {
-    await _jobCardsRef(gpId).doc(docId).delete();
+    final cards = await _loadAllCurrentMasterCards(gpId);
+    cards.removeWhere((c) => c.id == docId);
+    await _writeMasterCardChunks(gpId, cards);
+    try {
+      await _jobCardsRef(gpId).doc(docId).delete();
+    } catch (_) {}
+
+    _masterMemoryCache.remove(gpId);
     await _bumpMasterVersion(gpId);
     if (actor != null) {
       await logActivity(gpId, 'Job Card Deleted', 'Doc ID: $docId', actor);
