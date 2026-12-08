@@ -130655,7 +130655,7 @@ j.push(B.jJ)
 j.push(B.aqt)
 j.push(B.aQ)
 j.push(new A.qS(A.b([A.j7(B.f1,c,B.ep,new A.aKg(a1,a2),"Master Excel \u0986\u09aa\u09b2\u09cb\u09a1, Batch \u09aa\u09b0\u09bf\u09ac\u09b0\u09cd\u09a4\u09a8, Export Excel, Form 4A PDF, Job Card Manage \u0993 Delete Master Data\u0964",d),A.j7(B.O,e,B.XW,new A.aKh(a1,a2),"\u09ab\u09bf\u09b2\u09cd\u09a1 \u09a5\u09c7\u0995\u09c7 \u099c\u09ae\u09be \u09a6\u09c7\u0993\u09df\u09be Scheme-\u098f Q\u2013AN \u09aa\u09c2\u09b0\u09a3 \u098f\u09ac\u0982 \u09aa\u09c2\u09b0\u09cd\u09a3\u09be\u0999\u09cd\u0997 \u09eb\u09ea-\u0995\u09b2\u09be\u09ae Excel/PDF \u09a1\u09be\u0989\u09a8\u09b2\u09cb\u09a1 \u0995\u09b0\u09c1\u09a8\u0964","VB-G RAM-G Scheme Portal (54-Col)"),A.j7(B.f0,"New",B.fc,new A.aKi(a1,a2),"Scheme Code, Wagelist, FTO, Date, Sanction No \u098f\u09a8\u09cd\u099f\u09cd\u09b0\u09bf, FTO Copy \u0986\u09aa\u09b2\u09cb\u09a1 \u0993 Excel \u09a1\u09be\u0989\u09a8\u09b2\u09cb\u09a1\u0964","Payment Monitoring System"),A.j7(B.ca,e,B.d7,new A.aKj(a1,a2),"\u09ef-\u0995\u09b2\u09be\u09ae \u09b8\u09b0\u0995\u09be\u09b0\u09bf Status Register (e-KYC, Deleted, Caste, Household, ABPS) \u0986\u09aa\u09b2\u09cb\u09a1 \u0993 \u09b0\u09bf\u09aa\u09cd\u09b2\u09c7\u09b8 \u0995\u09b0\u09c1\u09a8\u0964","Upload Job Card Status Excel"),A.j7(B.Dc,e,B.wd,new A.aKk(a1,a2),"Pradhan, Panchayat Member, Supervisor \u098f\u09ac\u0982 Office Staff \u09a4\u09c8\u09b0\u09bf \u0993 \u09aa\u09b0\u09bf\u099a\u09be\u09b2\u09a8\u09be \u0995\u09b0\u09c1\u09a8\u0964",b),A.j7(B.Db,e,B.iU,new A.aKl(a1,a2),"\u0995\u09c7 \u0995\u0996\u09a8 Excel Upload, Batch Submit, Scheme \u09ac\u09be Payment \u098f\u09a8\u09cd\u099f\u09cd\u09b0\u09bf \u0995\u09b0\u09b2\u09cb \u09ac\u09bf\u09b8\u09cd\u09a4\u09be\u09b0\u09bf\u09a4 \u09a6\u09c7\u0996\u09c1\u09a8\u0964",a)],h),3,e))
-return A.b8F(B.O,A.hY(A.ds(new A.dE(B.Lq,A.aM(j,B.J,B.j,B.k),e),e,e),e,B.Z,B.ac),n.c+" \u2022 "+m.toUpperCase()+" ("+l+" days) \u2022 v2.3",k,a1.gao8(),new A.aKm(a1,a2),B.dL,"GP Admin \u2022 Code: "+r,s)},
+return A.b8F(B.O,A.hY(A.ds(new A.dE(B.Lq,A.aM(j,B.J,B.j,B.k),e),e,e),e,B.Z,B.ac),n.c+" \u2022 "+m.toUpperCase()+" ("+l+" days) \u2022 v2.4",k,a1.gao8(),new A.aKm(a1,a2),B.dL,"GP Admin \u2022 Code: "+r,s)},
 $S:219}
 A.aKd.prototype={
 $1(a){var s=this.b
@@ -130969,10 +130969,7 @@ n=A.b([A.j0(A.m9(!1,j,j,j,!0,j,j,!0,j,B.wr,j,j,j,j,new A.aKR(s,a,h),!1,j,j,j,j,A
 m=s.r
 if((m==null?j:m.e)!=null){l=A.bo(10)
 k=A.eD(B.uJ)
-B.c.R(n,A.b([A.bx(j,A.C("Count Sync Info: "+A.o(m.e),j,j,j,A.b8(j,j,B.O,j,j,j,j,j,j,j,j,12,j,j,j,j,j,!0,j,j,j,j,j,j,j,j),j,j,j),B.r,j,j,new A.bs(B.ik,j,k,l,j,j,B.C),j,j,j,j,B.iN,j,j,j),B.aQ],o))}m=!1
-if(!s.w)if(!s.y){m=s.r
-m=m==null?j:m.a
-m=(m==null?0:m)>0}if(m){m=A.bo(14)
+B.c.R(n,A.b([A.bx(j,A.C("Count Sync Info: "+A.o(m.e),j,j,j,A.b8(j,j,B.O,j,j,j,j,j,j,j,j,12,j,j,j,j,j,!0,j,j,j,j,j,j,j,j),j,j,j),B.r,j,j,new A.bs(B.ik,j,k,l,j,j,B.C),j,j,j,j,B.iN,j,j,j),B.aQ],o))}if(!s.w&&!s.y){m=A.bo(14)
 l=A.b([A.aT(A.b([A.ef(B.Xk,B.iB,j,j),B.a7,B.Wt],o),B.q,B.j,B.k,0,j),B.by,B.ard],o)
 if(s.z)B.c.R(l,A.b([B.aL,A.b85(j,s.Q)],o))
 else B.c.R(l,A.b([B.aL,A.eF(B.YL,B.aps,new A.aKS(s,h),A.ee(j,j,B.iy,j,j,j,j,j,j,B.i,j,j,j,j,j,j,j,j,j,j))],o))
