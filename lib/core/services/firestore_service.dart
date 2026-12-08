@@ -6,6 +6,7 @@ import '../models/demand_batch_model.dart';
 import '../models/job_card_model.dart';
 import '../models/job_card_status_model.dart';
 import '../models/panchayat_model.dart';
+import '../models/payment_monitoring_model.dart';
 import '../models/scheme_entry_model.dart';
 import '../models/scheme_model.dart';
 import '../models/selection_model.dart';
@@ -62,6 +63,10 @@ class FirestoreService {
 
   CollectionReference<Map<String, dynamic>> _logsRef(String gpId) =>
       _gpDoc(gpId).collection('activity_logs');
+
+  CollectionReference<Map<String, dynamic>> _paymentMonitoringRef(
+          String gpId) =>
+      _gpDoc(gpId).collection('payment_monitoring');
 
   CollectionReference<Map<String, dynamic>> _statusChunksRef(String gpId) =>
       _gpDoc(gpId).collection('job_card_status_chunks');
@@ -997,5 +1002,91 @@ class FirestoreService {
         actor,
       );
     }
+  }
+
+  // -------------------- VB-G RAM-G Payment Monitoring --------------------
+
+  Stream<List<PaymentMonitoringModel>> watchPaymentMonitoring(String gpId) {
+    return _paymentMonitoringRef(gpId).snapshots().map((snap) {
+      final list = snap.docs
+          .map((d) => PaymentMonitoringModel.fromMap(d.data(), d.id))
+          .toList();
+      list.sort((a, b) => (b.updatedAt ?? b.createdAt ?? DateTime(2000))
+          .compareTo(a.updatedAt ?? a.createdAt ?? DateTime(2000)));
+      return list;
+    });
+  }
+
+  Future<String> savePaymentMonitoringRecord({
+    required String gpId,
+    required PaymentMonitoringModel record,
+    required UserModel actor,
+    String? ftoBase64Data,
+    bool removeExistingFtoCopy = false,
+  }) async {
+    final isNew = record.id.isEmpty;
+    final docRef = isNew
+        ? _paymentMonitoringRef(gpId).doc()
+        : _paymentMonitoringRef(gpId).doc(record.id);
+
+    await docRef.set(record.toMap(isNew: isNew), SetOptions(merge: true));
+
+    final fileDocRef = docRef.collection('files').doc('fto_copy');
+    if (ftoBase64Data != null && ftoBase64Data.isNotEmpty) {
+      await fileDocRef.set({
+        'fileName': record.ftoFileName,
+        'mimeType': record.ftoMimeType,
+        'base64Data': ftoBase64Data,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    } else if (removeExistingFtoCopy) {
+      await fileDocRef.delete();
+    }
+
+    await logActivity(
+      gpId,
+      isNew ? 'Payment FTO Added' : 'Payment FTO Updated',
+      'Scheme: ${record.schemeCode} • Wagelist: ${record.wagelistNumber} • FTO: ${record.ftoNumber}',
+      actor,
+    );
+
+    return docRef.id;
+  }
+
+  Future<({String fileName, String mimeType, String base64Data})?>
+      fetchPaymentFtoCopy(String gpId, String recordId) async {
+    final doc = await _paymentMonitoringRef(gpId)
+        .doc(recordId)
+        .collection('files')
+        .doc('fto_copy')
+        .get();
+    if (!doc.exists || doc.data() == null) return null;
+    final data = doc.data()!;
+    final b64 = (data['base64Data'] ?? '').toString();
+    if (b64.isEmpty) return null;
+    return (
+      fileName: (data['fileName'] ?? 'fto_copy').toString(),
+      mimeType: (data['mimeType'] ?? 'application/octet-stream').toString(),
+      base64Data: b64,
+    );
+  }
+
+  Future<void> deletePaymentMonitoringRecord(
+    String gpId,
+    String recordId,
+    UserModel actor,
+  ) async {
+    final docRef = _paymentMonitoringRef(gpId).doc(recordId);
+    final batch = _db.batch();
+    batch.delete(docRef.collection('files').doc('fto_copy'));
+    batch.delete(docRef);
+    await batch.commit();
+
+    await logActivity(
+      gpId,
+      'Payment FTO Deleted',
+      'Record ID: $recordId',
+      actor,
+    );
   }
 }

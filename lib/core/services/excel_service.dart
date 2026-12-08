@@ -2,6 +2,7 @@ import 'package:excel/excel.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:intl/intl.dart';
 import '../models/job_card_status_model.dart';
+import '../models/payment_monitoring_model.dart';
 import '../models/scheme_entry_model.dart';
 import '../models/scheme_model.dart';
 import '../models/selection_model.dart';
@@ -12,7 +13,12 @@ import 'file_saver_stub.dart'
 export 'file_saver_stub.dart'
     if (dart.library.html) 'file_saver_web.dart'
     if (dart.library.io) 'file_saver_io.dart'
-    show SavedFileResult, openSavedFile, shareSavedFile, readFileBytesFromPath;
+    show
+        SavedFileResult,
+        openSavedFile,
+        shareSavedFile,
+        readFileBytesFromPath,
+        saveFileBytes;
 
 class StatusExcelParseResult {
   final List<JobCardStatusEntry> entries;
@@ -720,6 +726,89 @@ class ExcelService {
     final cleanPrefix =
         filePrefix.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
     final fileName = '${cleanPrefix}_VBG_Schemes_$dateStr.xlsx';
+
+    final fileBytes = excel.save();
+    if (fileBytes == null) {
+      throw Exception('Excel ফাইল তৈরি করতে সমস্যা হয়েছে।');
+    }
+
+    return saveFileBytes(
+      bytes: fileBytes,
+      fileName: fileName,
+      mimeType:
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+  }
+
+  Future<SavedFileResult> generatePaymentMonitoringExcel({
+    required String filePrefix,
+    required List<PaymentMonitoringModel> records,
+    required String panchayatName,
+  }) async {
+    final excel = Excel.createExcel();
+    final Sheet sheet = excel['Payment_Monitoring'];
+    excel.delete('Sheet1');
+
+    final headerStyle = CellStyle(
+      bold: true,
+      backgroundColorHex: ExcelColor.fromHexString('#0F766E'),
+      fontColorHex: ExcelColor.fromHexString('#FFFFFF'),
+      horizontalAlign: HorizontalAlign.Center,
+    );
+
+    const headers = [
+      'SL',
+      'Scheme Code',
+      'Wagelist Number',
+      'FTO Number',
+      'Date',
+      'FTO Sanction Number',
+      'FTO Copy',
+      'Entered By',
+      'Gram Panchayat',
+    ];
+
+    for (int i = 0; i < headers.length; i++) {
+      final cell = sheet
+          .cell(CellIndex.indexByColumnRow(columnIndex: i, rowIndex: 0));
+      cell.value = TextCellValue(headers[i]);
+      cell.cellStyle = headerStyle;
+    }
+
+    for (int i = 0; i < records.length; i++) {
+      final r = records[i];
+      final rowIdx = i + 1;
+      sheet
+          .cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: rowIdx))
+          .value = IntCellValue(i + 1);
+
+      final vals = [
+        r.schemeCode,
+        r.wagelistNumber,
+        r.ftoNumber,
+        r.ftoDate,
+        r.ftoSanctionNumber,
+        r.hasFtoCopy
+            ? 'Uploaded (${r.ftoFileName.isEmpty ? "File" : r.ftoFileName})'
+            : 'No',
+        r.createdByName.isEmpty
+            ? r.createdByUserId
+            : '${r.createdByName} (${r.createdByUserId})',
+        panchayatName,
+      ];
+
+      for (int c = 0; c < vals.length; c++) {
+        sheet
+            .cell(CellIndex.indexByColumnRow(
+                columnIndex: c + 1, rowIndex: rowIdx))
+            .value = TextCellValue(vals[c]);
+      }
+    }
+
+    final dateStr = DateFormat('yyyy-MM-dd').format(DateTime.now());
+    final cleanPrefix =
+        filePrefix.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    final fileName = '${cleanPrefix}_Payment_Monitoring_$dateStr.xlsx';
 
     final fileBytes = excel.save();
     if (fileBytes == null) {

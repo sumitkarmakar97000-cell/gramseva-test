@@ -5,6 +5,7 @@ import '../../core/services/auth_service.dart';
 import '../admin/admin_schemes_screen.dart';
 import '../home/home_screen.dart';
 import 'job_card_status_view.dart';
+import 'payment_monitoring_screen.dart';
 import 'user_dashboard.dart';
 
 class OfficeStaffDashboard extends StatelessWidget {
@@ -91,6 +92,34 @@ class OfficeStaffDashboard extends StatelessWidget {
                         builder: (_) => AdminSchemesScreen(
                           panchayat: panchayat,
                           adminUser: staffUser,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Card(
+                  elevation: 3,
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.all(16),
+                    leading: const CircleAvatar(
+                      backgroundColor: Color(0xFF0F766E),
+                      child: Icon(Icons.payments_outlined, color: Colors.white),
+                    ),
+                    title: const Text(
+                      'VB-G RAM-G Payment Monitoring System',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    subtitle: const Text(
+                      'Scheme Code, Wagelist, FTO, Date, Sanction No এন্ট্রি, FTO Copy আপলোড ও Excel ডাউনলোড করুন',
+                    ),
+                    trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => PaymentMonitoringScreen(
+                          panchayat: panchayat,
+                          currentUser: staffUser,
                         ),
                       ),
                     ),

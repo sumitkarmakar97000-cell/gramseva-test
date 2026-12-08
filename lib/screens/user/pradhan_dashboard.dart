@@ -14,6 +14,7 @@ import '../admin/admin_schemes_screen.dart';
 import '../auth/subscription_blocked_screen.dart';
 import '../home/home_screen.dart';
 import 'job_card_status_view.dart';
+import 'payment_monitoring_screen.dart';
 
 class PradhanDashboard extends StatefulWidget {
   final UserModel pradhanUser;
@@ -438,6 +439,36 @@ class _PradhanDashboardState extends State<PradhanDashboard> {
                           MaterialPageRoute(
                             builder: (_) =>
                                 JobCardStatusScreen(panchayat: liveGp),
+                          ),
+                        ),
+                      ),
+                    ),
+
+                    const SizedBox(height: 8),
+
+                    Card(
+                      child: ListTile(
+                        leading: const CircleAvatar(
+                          backgroundColor: Color(0xFF0F766E),
+                          child: Icon(Icons.payments_outlined,
+                              color: Colors.white),
+                        ),
+                        title: const Text(
+                          'VB-G RAM-G Payment Monitoring System',
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        subtitle: const Text(
+                          'Wagelist, FTO ও Sanction তালিকা দেখুন এবং FTO Copy / Excel ডাউনলোড করুন',
+                        ),
+                        trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => PaymentMonitoringScreen(
+                              panchayat: liveGp,
+                              currentUser: widget.pradhanUser,
+                              readOnly: true,
+                            ),
                           ),
                         ),
                       ),

@@ -199,6 +199,22 @@ service cloud.firestore {
           || (belongsToGp(gpId) && isGpSubscriptionActive(gpId));
         allow update, delete: if isSuperAdmin();
       }
+
+      match /payment_monitoring/{recordId} {
+        allow read: if isSuperAdmin()
+          || (isOfficeStaffOrAdmin(gpId) && isGpSubscriptionActive(gpId))
+          || (isPradhan(gpId) && isGpSubscriptionActive(gpId));
+        allow create, update, delete: if isSuperAdmin()
+          || (isOfficeStaffOrAdmin(gpId) && isGpSubscriptionActive(gpId));
+
+        match /files/{fileId} {
+          allow read: if isSuperAdmin()
+            || (isOfficeStaffOrAdmin(gpId) && isGpSubscriptionActive(gpId))
+            || (isPradhan(gpId) && isGpSubscriptionActive(gpId));
+          allow write: if isSuperAdmin()
+            || (isOfficeStaffOrAdmin(gpId) && isGpSubscriptionActive(gpId));
+        }
+      }
     }
   }
 }

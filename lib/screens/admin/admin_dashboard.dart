@@ -8,6 +8,7 @@ import '../../core/services/firestore_service.dart';
 import '../../core/services/pdf_service.dart';
 import '../auth/subscription_blocked_screen.dart';
 import '../home/home_screen.dart';
+import '../user/payment_monitoring_screen.dart';
 import 'activity_log_screen.dart';
 import 'admin_schemes_screen.dart';
 import 'demand_batches_screen.dart';
@@ -474,6 +475,22 @@ class _AdminDashboardState extends State<AdminDashboard> {
                     );
                     _refreshCounts(liveGp.effectiveBatchId);
                   },
+                ),
+                _MenuTile(
+                  title: 'VB-G RAM-G Payment Monitoring System',
+                  subtitle:
+                      'Scheme Code, Wagelist, FTO, Sanction No এন্ট্রি, FTO Copy আপলোড ও Excel ডাউনলোড',
+                  icon: Icons.payments_outlined,
+                  color: const Color(0xFF0F766E),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => PaymentMonitoringScreen(
+                        panchayat: liveGp,
+                        currentUser: widget.adminUser,
+                      ),
+                    ),
+                  ),
                 ),
                 _MenuTile(
                   title: 'User Management',
