@@ -37,6 +37,7 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
   final _dateCtrl = TextEditingController();
   final _sanctionNumberCtrl = TextEditingController();
   final _searchCtrl = TextEditingController();
+  final _tableScrollCtrl = ScrollController();
 
   String _searchQuery = '';
   String? _editingId;
@@ -70,6 +71,7 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
     _dateCtrl.dispose();
     _sanctionNumberCtrl.dispose();
     _searchCtrl.dispose();
+    _tableScrollCtrl.dispose();
     super.dispose();
   }
 
@@ -645,7 +647,7 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
             padding: const EdgeInsets.all(16),
             child: Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1120),
+                constraints: const BoxConstraints(maxWidth: 1240),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -748,117 +750,316 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
                                 ),
                               )
                             else
-                              SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
-                                child: DataTable(
-                                  headingRowColor: WidgetStateProperty.all(
-                                    Colors.teal.shade50,
-                                  ),
-                                  border: TableBorder.all(
-                                    color: Colors.grey.shade300,
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  columns: [
-                                    const DataColumn(label: Text('SL')),
-                                    const DataColumn(
-                                        label: Text('Scheme Code')),
-                                    const DataColumn(
-                                        label: Text('Wagelist No.')),
-                                    const DataColumn(label: Text('FTO Number')),
-                                    const DataColumn(label: Text('Date')),
-                                    const DataColumn(
-                                        label: Text('FTO Sanction No.')),
-                                    const DataColumn(label: Text('FTO Copy')),
-                                    if (!widget.readOnly || _canDelete)
-                                      const DataColumn(label: Text('Actions')),
-                                  ],
-                                  rows: List.generate(filtered.length, (index) {
-                                    final item = filtered[index];
-                                    final isDownloading =
-                                        _downloadingRecordId == item.id;
-                                    return DataRow(
-                                      cells: [
-                                        DataCell(Text('${index + 1}')),
-                                        DataCell(SelectableText(
-                                          item.schemeCode,
-                                          style: const TextStyle(
-                                              fontWeight: FontWeight.w600),
-                                        )),
-                                        DataCell(
-                                            SelectableText(item.wagelistNumber)),
-                                        DataCell(
-                                            SelectableText(item.ftoNumber)),
-                                        DataCell(Text(item.ftoDate)),
-                                        DataCell(SelectableText(
-                                          item.ftoSanctionNumber.isEmpty
-                                              ? '-'
-                                              : item.ftoSanctionNumber,
-                                        )),
-                                        DataCell(
-                                          item.hasFtoCopy
-                                              ? OutlinedButton.icon(
-                                                  icon: isDownloading
-                                                      ? const SizedBox(
-                                                          width: 14,
-                                                          height: 14,
-                                                          child:
-                                                              CircularProgressIndicator(
-                                                                  strokeWidth:
-                                                                      2),
-                                                        )
-                                                      : const Icon(
-                                                          Icons.download,
-                                                          size: 16),
-                                                  label: Text(
-                                                    item.ftoFileName.isEmpty
-                                                        ? 'Download'
-                                                        : item.ftoFileName,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                    style: const TextStyle(
-                                                        fontSize: 12),
-                                                  ),
-                                                  onPressed: isDownloading
-                                                      ? null
-                                                      : () => _downloadFtoCopy(
-                                                          item),
-                                                )
-                                              : const Text('-'),
-                                        ),
-                                        if (!widget.readOnly || _canDelete)
-                                          DataCell(
-                                            Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                if (!widget.readOnly)
-                                                  IconButton(
-                                                    tooltip: 'Edit',
-                                                    icon: const Icon(Icons.edit,
-                                                        size: 18,
-                                                        color: Colors.blue),
-                                                    onPressed: () =>
-                                                        _startEdit(item),
-                                                  ),
-                                                if (_canDelete)
-                                                  TextButton.icon(
-                                                    style: TextButton.styleFrom(
-                                                      foregroundColor:
-                                                          Colors.red.shade700,
+                              LayoutBuilder(
+                                builder: (context, constraints) {
+                                  if (constraints.maxWidth < 760) {
+                                    return ListView.separated(
+                                      shrinkWrap: true,
+                                      physics:
+                                          const NeverScrollableScrollPhysics(),
+                                      itemCount: filtered.length,
+                                      separatorBuilder: (_, __) =>
+                                          const SizedBox(height: 10),
+                                      itemBuilder: (context, index) {
+                                        final item = filtered[index];
+                                        final isDownloading =
+                                            _downloadingRecordId == item.id;
+                                        return Container(
+                                          padding: const EdgeInsets.all(12),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFFAFAFA),
+                                            borderRadius:
+                                                BorderRadius.circular(12),
+                                            border: Border.all(
+                                                color: Colors.grey.shade300),
+                                          ),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Row(
+                                                children: [
+                                                  CircleAvatar(
+                                                    radius: 13,
+                                                    backgroundColor:
+                                                        Colors.teal.shade50,
+                                                    child: Text(
+                                                      '${index + 1}',
+                                                      style: const TextStyle(
+                                                        fontSize: 11,
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                        color: tealPrimary,
+                                                      ),
                                                     ),
-                                                    icon: const Icon(
-                                                        Icons.delete_outline,
-                                                        size: 18),
-                                                    label: const Text('Delete'),
-                                                    onPressed: () =>
-                                                        _confirmDelete(item),
+                                                  ),
+                                                  const SizedBox(width: 8),
+                                                  Expanded(
+                                                    child: SelectableText(
+                                                      item.schemeCode,
+                                                      style: const TextStyle(
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                        fontSize: 14,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  Text(
+                                                    item.ftoDate,
+                                                    style: TextStyle(
+                                                      fontSize: 12,
+                                                      color:
+                                                          Colors.grey.shade700,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                              const SizedBox(height: 6),
+                                              Text(
+                                                'Wagelist: ${item.wagelistNumber} • FTO: ${item.ftoNumber}',
+                                                style: const TextStyle(
+                                                    fontSize: 12.5),
+                                              ),
+                                              if (item.ftoSanctionNumber
+                                                  .isNotEmpty)
+                                                Text(
+                                                  'Sanction No: ${item.ftoSanctionNumber}',
+                                                  style: TextStyle(
+                                                    fontSize: 12,
+                                                    color: Colors.grey.shade800,
+                                                  ),
+                                                ),
+                                              if (item.hasFtoCopy ||
+                                                  !widget.readOnly ||
+                                                  _canDelete) ...[
+                                                const SizedBox(height: 8),
+                                                Wrap(
+                                                  spacing: 8,
+                                                  runSpacing: 6,
+                                                  children: [
+                                                    if (item.hasFtoCopy)
+                                                      OutlinedButton.icon(
+                                                        icon: isDownloading
+                                                            ? const SizedBox(
+                                                                width: 14,
+                                                                height: 14,
+                                                                child:
+                                                                    CircularProgressIndicator(
+                                                                        strokeWidth:
+                                                                            2),
+                                                              )
+                                                            : const Icon(
+                                                                Icons.download,
+                                                                size: 16),
+                                                        label: Text(
+                                                          item.ftoFileName
+                                                                  .isEmpty
+                                                              ? 'FTO Copy'
+                                                              : item.ftoFileName,
+                                                          style:
+                                                              const TextStyle(
+                                                                  fontSize: 12),
+                                                        ),
+                                                        onPressed: isDownloading
+                                                            ? null
+                                                            : () =>
+                                                                _downloadFtoCopy(
+                                                                    item),
+                                                      ),
+                                                    if (!widget.readOnly)
+                                                      OutlinedButton.icon(
+                                                        icon: const Icon(
+                                                            Icons.edit,
+                                                            size: 16),
+                                                        label:
+                                                            const Text('Edit'),
+                                                        onPressed: () =>
+                                                            _startEdit(item),
+                                                      ),
+                                                    if (_canDelete)
+                                                      OutlinedButton.icon(
+                                                        style: OutlinedButton
+                                                            .styleFrom(
+                                                          foregroundColor:
+                                                              Colors.red
+                                                                  .shade700,
+                                                          side: BorderSide(
+                                                              color: Colors.red
+                                                                  .shade300),
+                                                        ),
+                                                        icon: const Icon(
+                                                            Icons
+                                                                .delete_outline,
+                                                            size: 16),
+                                                        label: const Text(
+                                                            'Delete'),
+                                                        onPressed: () =>
+                                                            _confirmDelete(
+                                                                item),
+                                                      ),
+                                                  ],
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                        );
+                                      },
+                                    );
+                                  }
+
+                                  return Scrollbar(
+                                    controller: _tableScrollCtrl,
+                                    thumbVisibility: true,
+                                    child: SingleChildScrollView(
+                                      controller: _tableScrollCtrl,
+                                      scrollDirection: Axis.horizontal,
+                                      padding:
+                                          const EdgeInsets.only(bottom: 10),
+                                      child: ConstrainedBox(
+                                        constraints: BoxConstraints(
+                                            minWidth: constraints.maxWidth),
+                                        child: DataTable(
+                                          columnSpacing: 18,
+                                          horizontalMargin: 12,
+                                          headingRowColor:
+                                              WidgetStateProperty.all(
+                                            Colors.teal.shade50,
+                                          ),
+                                          border: TableBorder.all(
+                                            color: Colors.grey.shade300,
+                                            borderRadius:
+                                                BorderRadius.circular(8),
+                                          ),
+                                          columns: [
+                                            const DataColumn(label: Text('SL')),
+                                            const DataColumn(
+                                                label: Text('Scheme Code')),
+                                            const DataColumn(
+                                                label: Text('Wagelist No.')),
+                                            const DataColumn(
+                                                label: Text('FTO Number')),
+                                            const DataColumn(
+                                                label: Text('Date')),
+                                            const DataColumn(
+                                                label:
+                                                    Text('FTO Sanction No.')),
+                                            const DataColumn(
+                                                label: Text('FTO Copy')),
+                                            if (!widget.readOnly || _canDelete)
+                                              const DataColumn(
+                                                  label: Text('Actions')),
+                                          ],
+                                          rows: List.generate(filtered.length,
+                                              (index) {
+                                            final item = filtered[index];
+                                            final isDownloading =
+                                                _downloadingRecordId == item.id;
+                                            return DataRow(
+                                              cells: [
+                                                DataCell(Text('${index + 1}')),
+                                                DataCell(SelectableText(
+                                                  item.schemeCode,
+                                                  style: const TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.w600),
+                                                )),
+                                                DataCell(SelectableText(
+                                                    item.wagelistNumber)),
+                                                DataCell(SelectableText(
+                                                    item.ftoNumber)),
+                                                DataCell(Text(item.ftoDate)),
+                                                DataCell(SelectableText(
+                                                  item.ftoSanctionNumber.isEmpty
+                                                      ? '-'
+                                                      : item.ftoSanctionNumber,
+                                                )),
+                                                DataCell(
+                                                  item.hasFtoCopy
+                                                      ? OutlinedButton.icon(
+                                                          icon: isDownloading
+                                                              ? const SizedBox(
+                                                                  width: 14,
+                                                                  height: 14,
+                                                                  child:
+                                                                      CircularProgressIndicator(
+                                                                          strokeWidth:
+                                                                              2),
+                                                                )
+                                                              : const Icon(
+                                                                  Icons
+                                                                      .download,
+                                                                  size: 16),
+                                                          label: Text(
+                                                            item.ftoFileName
+                                                                    .isEmpty
+                                                                ? 'Download'
+                                                                : item
+                                                                    .ftoFileName,
+                                                            overflow:
+                                                                TextOverflow
+                                                                    .ellipsis,
+                                                            style:
+                                                                const TextStyle(
+                                                                    fontSize:
+                                                                        12),
+                                                          ),
+                                                          onPressed:
+                                                              isDownloading
+                                                                  ? null
+                                                                  : () =>
+                                                                      _downloadFtoCopy(
+                                                                          item),
+                                                        )
+                                                      : const Text('-'),
+                                                ),
+                                                if (!widget.readOnly ||
+                                                    _canDelete)
+                                                  DataCell(
+                                                    Row(
+                                                      mainAxisSize:
+                                                          MainAxisSize.min,
+                                                      children: [
+                                                        if (!widget.readOnly)
+                                                          IconButton(
+                                                            tooltip: 'Edit',
+                                                            icon: const Icon(
+                                                                Icons.edit,
+                                                                size: 18,
+                                                                color: Colors
+                                                                    .blue),
+                                                            onPressed: () =>
+                                                                _startEdit(
+                                                                    item),
+                                                          ),
+                                                        if (_canDelete)
+                                                          TextButton.icon(
+                                                            style: TextButton
+                                                                .styleFrom(
+                                                              foregroundColor:
+                                                                  Colors.red
+                                                                      .shade700,
+                                                            ),
+                                                            icon: const Icon(
+                                                                Icons
+                                                                    .delete_outline,
+                                                                size: 18),
+                                                            label: const Text(
+                                                                'Delete'),
+                                                            onPressed: () =>
+                                                                _confirmDelete(
+                                                                    item),
+                                                          ),
+                                                      ],
+                                                    ),
                                                   ),
                                               ],
-                                            ),
-                                          ),
-                                      ],
-                                    );
-                                  }),
-                                ),
+                                            );
+                                          }),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
                               ),
                           ],
                         ),
