@@ -28,12 +28,14 @@ class AdminSummaryCounts {
   final int usersCount;
   final int batchSelectionsCount;
   final int pendingSchemesCount;
+  final String? errorNote;
 
   const AdminSummaryCounts({
     required this.jobCardsCount,
     required this.usersCount,
     required this.batchSelectionsCount,
     required this.pendingSchemesCount,
+    this.errorNote,
   });
 }
 
@@ -148,10 +150,15 @@ class FirestoreService {
 
   // -------------------- Admin Summary (.count() Aggregation) --------------------
 
-  Future<int> _safeCount(Future<int> Function() loader) async {
+  Future<int> _safeCount(
+    String label,
+    List<String> errors,
+    Future<int> Function() loader,
+  ) async {
     try {
       return await loader();
-    } catch (_) {
+    } catch (e) {
+      errors.add('$label: $e');
       return 0;
     }
   }
@@ -160,12 +167,13 @@ class FirestoreService {
     required String gpId,
     required String activeBatchId,
   }) async {
+    final errors = <String>[];
     final results = await Future.wait([
-      _safeCount(() async {
+      _safeCount('jobCards', errors, () async {
         final agg = await _jobCardsRef(gpId).count().get();
         return agg.count ?? 0;
       }),
-      _safeCount(() async {
+      _safeCount('users', errors, () async {
         final snap = await _db
             .collection('users')
             .where('panchayatId', isEqualTo: gpId)
@@ -175,27 +183,39 @@ class FirestoreService {
           return UserModel.gpTeamRoles.contains(role);
         }).length;
       }),
-      _safeCount(() async {
-        final agg = await _selectionsRef(gpId)
-            .where('batchId', isEqualTo: activeBatchId)
-            .count()
-            .get();
-        final c = agg.count ?? 0;
-        if (c > 0 || activeBatchId != 'default') return c;
-        // Fallback for legacy default-batch selections without batchId field
+      _safeCount('selections', errors, () async {
+        try {
+          final agg = await _selectionsRef(gpId)
+              .where('batchId', isEqualTo: activeBatchId)
+              .count()
+              .get();
+          final c = agg.count ?? 0;
+          if (c > 0 || activeBatchId != 'default') return c;
+        } catch (_) {
+          // Fallback to .get() below if aggregate count fails on web
+        }
         final allSnap = await _selectionsRef(gpId).get();
-        return allSnap.docs
-            .where((d) =>
-                !d.data().containsKey('batchId') ||
-                d.data()['batchId'] == 'default')
-            .length;
+        return allSnap.docs.where((d) {
+          final b = d.data()['batchId']?.toString();
+          if (activeBatchId == 'default') {
+            return b == null || b.isEmpty || b == 'default';
+          }
+          return b == activeBatchId;
+        }).length;
       }),
-      _safeCount(() async {
-        final agg = await _schemeEntriesRef(gpId)
-            .where('status', isEqualTo: 'submitted_by_user')
-            .count()
-            .get();
-        return agg.count ?? 0;
+      _safeCount('schemes', errors, () async {
+        try {
+          final agg = await _schemeEntriesRef(gpId)
+              .where('status', isEqualTo: 'submitted_by_user')
+              .count()
+              .get();
+          return agg.count ?? 0;
+        } catch (_) {
+          final snap = await _schemeEntriesRef(gpId)
+              .where('status', isEqualTo: 'submitted_by_user')
+              .get();
+          return snap.docs.length;
+        }
       }),
     ]);
 
@@ -204,6 +224,7 @@ class FirestoreService {
       usersCount: results[1],
       batchSelectionsCount: results[2],
       pendingSchemesCount: results[3],
+      errorNote: errors.isEmpty ? null : errors.join(' | '),
     );
   }
 

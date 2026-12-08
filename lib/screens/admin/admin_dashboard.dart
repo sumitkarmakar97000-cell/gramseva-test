@@ -184,7 +184,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
           title: liveGp.name,
           subtitle: 'GP Admin • Code: ${liveGp.code}',
           footerLine:
-              '${widget.adminUser.userName} • ${liveGp.planType.toUpperCase()} ($daysLeft days)',
+              '${widget.adminUser.userName} • ${liveGp.planType.toUpperCase()} ($daysLeft days) • v2.3',
           sidebarColor: saffronDark,
           accentColor: saffronPrimary,
           onRefresh: () => _refreshCounts(liveGp.effectiveBatchId),
@@ -296,6 +296,25 @@ class _AdminDashboardState extends State<AdminDashboard> {
                       ],
                     ),
                     const SizedBox(height: 16),
+                    if (_counts?.errorNote != null) ...[
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.amber.shade50,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: Colors.amber.shade400),
+                        ),
+                        child: Text(
+                          'Count Sync Info: ${_counts!.errorNote}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.orange.shade900,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
 
                     // Compact 4-up KPI Row
                     LayoutBuilder(
