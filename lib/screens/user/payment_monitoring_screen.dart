@@ -51,6 +51,11 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
   bool _exporting = false;
   String? _downloadingRecordId;
 
+  bool get _canDelete =>
+      widget.currentUser.isGpAdmin ||
+      widget.currentUser.isPradhan ||
+      widget.currentUser.isSuperAdmin;
+
   @override
   void initState() {
     super.initState();
@@ -764,7 +769,7 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
                                     const DataColumn(
                                         label: Text('FTO Sanction No.')),
                                     const DataColumn(label: Text('FTO Copy')),
-                                    if (!widget.readOnly)
+                                    if (!widget.readOnly || _canDelete)
                                       const DataColumn(label: Text('Actions')),
                                   ],
                                   rows: List.generate(filtered.length, (index) {
@@ -820,27 +825,33 @@ class _PaymentMonitoringScreenState extends State<PaymentMonitoringScreen> {
                                                 )
                                               : const Text('-'),
                                         ),
-                                        if (!widget.readOnly)
+                                        if (!widget.readOnly || _canDelete)
                                           DataCell(
                                             Row(
                                               mainAxisSize: MainAxisSize.min,
                                               children: [
-                                                IconButton(
-                                                  tooltip: 'Edit',
-                                                  icon: const Icon(Icons.edit,
-                                                      size: 18,
-                                                      color: Colors.blue),
-                                                  onPressed: () =>
-                                                      _startEdit(item),
-                                                ),
-                                                IconButton(
-                                                  tooltip: 'Delete',
-                                                  icon: const Icon(Icons.delete,
-                                                      size: 18,
-                                                      color: Colors.red),
-                                                  onPressed: () =>
-                                                      _confirmDelete(item),
-                                                ),
+                                                if (!widget.readOnly)
+                                                  IconButton(
+                                                    tooltip: 'Edit',
+                                                    icon: const Icon(Icons.edit,
+                                                        size: 18,
+                                                        color: Colors.blue),
+                                                    onPressed: () =>
+                                                        _startEdit(item),
+                                                  ),
+                                                if (_canDelete)
+                                                  TextButton.icon(
+                                                    style: TextButton.styleFrom(
+                                                      foregroundColor:
+                                                          Colors.red.shade700,
+                                                    ),
+                                                    icon: const Icon(
+                                                        Icons.delete_outline,
+                                                        size: 18),
+                                                    label: const Text('Delete'),
+                                                    onPressed: () =>
+                                                        _confirmDelete(item),
+                                                  ),
                                               ],
                                             ),
                                           ),

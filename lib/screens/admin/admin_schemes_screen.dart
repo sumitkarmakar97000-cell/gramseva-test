@@ -122,6 +122,50 @@ class _AdminSchemesScreenState extends State<AdminSchemesScreen> {
     }
   }
 
+  Future<void> _confirmDeleteScheme(SchemeEntryModel entry) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Scheme Entry ডিলিট করবেন?'),
+        content: Text(
+          '"${entry.schemeName}"\n(Submitted by: ${entry.submittedByName})\n\nএটি স্থায়ীভাবে মুছে যাবে।',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('বাতিল'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red.shade700,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('ডিলিট করুন'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+
+    try {
+      await _firestoreService.deleteSchemeEntry(
+        widget.panchayat.id,
+        entry.id,
+        widget.adminUser,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Scheme Entry ডিলিট হয়েছে।')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(backgroundColor: Colors.red, content: Text('Delete Error: $e')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     const saffronPrimary = Color(0xFFE65100);
@@ -339,15 +383,17 @@ class _AdminSchemesScreenState extends State<AdminSchemesScreen> {
                                       ),
                                       if (!widget.readOnly &&
                                           widget.adminUser.isGpAdmin)
-                                        IconButton(
-                                          icon: const Icon(Icons.delete,
-                                              color: Colors.red),
-                                          onPressed: () => _firestoreService
-                                              .deleteSchemeEntry(
-                                            widget.panchayat.id,
-                                            entry.id,
-                                            widget.adminUser,
+                                        OutlinedButton.icon(
+                                          style: OutlinedButton.styleFrom(
+                                            foregroundColor: Colors.red.shade700,
+                                            side: BorderSide(
+                                                color: Colors.red.shade300),
                                           ),
+                                          icon: const Icon(Icons.delete_outline,
+                                              size: 18),
+                                          label: const Text('Delete'),
+                                          onPressed: () =>
+                                              _confirmDeleteScheme(entry),
                                         ),
                                     ],
                                   ),
