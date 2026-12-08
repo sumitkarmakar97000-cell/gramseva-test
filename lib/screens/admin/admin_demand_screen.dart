@@ -1,0 +1,424 @@
+import 'package:flutter/material.dart';
+import '../../core/models/panchayat_model.dart';
+import '../../core/models/user_model.dart';
+import '../../core/services/excel_service.dart';
+import '../../core/services/firestore_service.dart';
+import '../../core/services/pdf_service.dart';
+import '../../core/widgets/portal_shell.dart';
+import 'demand_batches_screen.dart';
+import 'excel_upload_screen.dart';
+import 'job_card_manage.dart';
+
+class AdminDemandScreen extends StatefulWidget {
+  final PanchayatModel panchayat;
+  final UserModel adminUser;
+
+  const AdminDemandScreen({
+    super.key,
+    required this.panchayat,
+    required this.adminUser,
+  });
+
+  @override
+  State<AdminDemandScreen> createState() => _AdminDemandScreenState();
+}
+
+class _AdminDemandScreenState extends State<AdminDemandScreen> {
+  final FirestoreService _firestoreService = FirestoreService();
+  final ExcelService _excelService = ExcelService();
+  final PdfService _pdfService = PdfService();
+
+  AdminSummaryCounts? _counts;
+  bool _loading = true;
+  bool _exporting = false;
+  String? _lastBatchId;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshCounts(widget.panchayat.effectiveBatchId);
+  }
+
+  Future<void> _refreshCounts(String batchId) async {
+    setState(() => _loading = true);
+    try {
+      final counts = await _firestoreService.fetchAdminSummaryCounts(
+        gpId: widget.panchayat.id,
+        activeBatchId: batchId,
+      );
+      if (mounted) {
+        setState(() {
+          _counts = counts;
+          _lastBatchId = batchId;
+          _loading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _exportActiveBatch(PanchayatModel liveGp,
+      {required bool asPdf}) async {
+    if (_exporting) return;
+    setState(() => _exporting = true);
+    try {
+      final selections = await _firestoreService.fetchBatchSelections(
+        liveGp.id,
+        liveGp.effectiveBatchId,
+      );
+      if (selections.isEmpty) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+                '"${liveGp.effectiveBatchName}"-এ এখনো কোনো Selection নেই।'),
+          ),
+        );
+        return;
+      }
+
+      final res = asPdf
+          ? await _pdfService.generateWorkDemandPdf(
+              panchayat: liveGp,
+              batchName: liveGp.effectiveBatchName,
+              generatedBy:
+                  '${widget.adminUser.userName} (${widget.adminUser.userId})',
+              selections: selections,
+              filePrefix: '${liveGp.code}_${liveGp.effectiveBatchName}',
+            )
+          : await _excelService.generateSelectedExcel(
+              filePrefix: '${liveGp.code}_${liveGp.effectiveBatchName}',
+              selections: selections,
+              panchayatName: liveGp.name,
+              batchName: liveGp.effectiveBatchName,
+            );
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Colors.green.shade700,
+          content: Text(res.isWebDownload
+              ? '${selections.length} টি কার্ডের ${asPdf ? "PDF" : "Excel"} ডাউনলোড হয়েছে!'
+              : '${selections.length} টি কার্ড সেভ হয়েছে:\n${res.path}'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(backgroundColor: Colors.red, content: Text('Error: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
+  Future<void> _deleteOldMasterData(PanchayatModel liveGp) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('পুরনো Master Data ডিলিট করবেন?'),
+        content: Text(
+          'শুধুমাত্র ${liveGp.name}-এর সব Master Job Card মুছে যাবে। এরপর নতুন Excel আপলোড করতে পারবেন।',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('বাতিল'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red.shade700,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('ডিলিট করুন'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+
+    await _firestoreService.clearAllJobCards(
+      liveGp.id,
+      actor: widget.adminUser,
+    );
+    await _refreshCounts(liveGp.effectiveBatchId);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+            'পুরনো সব Master Data ডিলিট হয়েছে! এখন নতুন Excel আপলোড করুন।'),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const saffronPrimary = Color(0xFFE65100);
+
+    return StreamBuilder<PanchayatModel?>(
+      stream: _firestoreService.watchPanchayat(widget.panchayat.id),
+      builder: (context, gpSnap) {
+        final liveGp = gpSnap.data ?? widget.panchayat;
+        if (_lastBatchId != null &&
+            _lastBatchId != liveGp.effectiveBatchId &&
+            !_loading) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            _refreshCounts(liveGp.effectiveBatchId);
+          });
+        }
+
+        return Scaffold(
+          backgroundColor: const Color(0xFFFDF6F0),
+          appBar: AppBar(
+            backgroundColor: saffronPrimary,
+            foregroundColor: Colors.white,
+            title: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'VB-G RAM-G Demand Management',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+                Text(
+                  '${liveGp.name} • Active Batch: ${liveGp.effectiveBatchName}',
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ],
+            ),
+            actions: [
+              IconButton(
+                icon: const Icon(Icons.refresh),
+                onPressed: () => _refreshCounts(liveGp.effectiveBatchId),
+              ),
+            ],
+          ),
+          body: SingleChildScrollView(
+            padding: const EdgeInsets.all(18),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 980),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Active Batch Selector Card
+                    Card(
+                      elevation: 0,
+                      color: Colors.orange.shade50,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        side: BorderSide(color: Colors.orange.shade200),
+                      ),
+                      child: ListTile(
+                        leading:
+                            const Icon(Icons.layers, color: saffronPrimary),
+                        title: Text(
+                          'Active Batch: ${liveGp.effectiveBatchName}',
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        subtitle: Text(
+                          'Master Cache Version: v${liveGp.masterVersion} • ট্যাপ করে Batch পরিবর্তন করুন',
+                        ),
+                        trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => DemandBatchesScreen(
+                              panchayat: liveGp,
+                              adminUser: widget.adminUser,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+
+                    // KPI Cards
+                    Row(
+                      children: [
+                        Expanded(
+                          child: PortalKpiCard(
+                            title: 'Master Job Cards',
+                            value: _loading
+                                ? '...'
+                                : '${_counts?.jobCardsCount ?? 0}',
+                            subtitle: 'Apply for Work List',
+                            icon: Icons.credit_card,
+                            color: Colors.blue.shade700,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: PortalKpiCard(
+                            title: 'Batch Selections',
+                            value: _loading
+                                ? '...'
+                                : '${_counts?.batchSelectionsCount ?? 0}',
+                            subtitle: liveGp.effectiveBatchName,
+                            icon: Icons.check_circle,
+                            color: Colors.green.shade700,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+
+                    // Export & Clear Action Strip
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        final isWide = constraints.maxWidth >= 620;
+                        final exportExcelBtn = ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: saffronPrimary,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          icon: const Icon(Icons.table_view),
+                          label: const Text('EXPORT EXCEL'),
+                          onPressed: _exporting
+                              ? null
+                              : () => _exportActiveBatch(liveGp, asPdf: false),
+                        );
+
+                        final form4aBtn = ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.teal.shade700,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          icon: const Icon(Icons.picture_as_pdf),
+                          label: const Text('FORM 4A PDF'),
+                          onPressed: _exporting
+                              ? null
+                              : () => _exportActiveBatch(liveGp, asPdf: true),
+                        );
+
+                        final deleteBtn = OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.red.shade700,
+                            side: BorderSide(color: Colors.red.shade300),
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          icon: const Icon(Icons.delete_forever),
+                          label: const Text('DELETE OLD MASTER DATA'),
+                          onPressed: () => _deleteOldMasterData(liveGp),
+                        );
+
+                        if (isWide) {
+                          return Row(
+                            children: [
+                              Expanded(child: exportExcelBtn),
+                              const SizedBox(width: 10),
+                              Expanded(child: form4aBtn),
+                              const SizedBox(width: 10),
+                              Expanded(child: deleteBtn),
+                            ],
+                          );
+                        }
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(child: exportExcelBtn),
+                                const SizedBox(width: 10),
+                                Expanded(child: form4aBtn),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            deleteBtn,
+                          ],
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 22),
+
+                    const Text(
+                      'Work Demand Tools',
+                      style: TextStyle(
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF1F2937),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+
+                    PortalCardGrid(
+                      maxColumns: 3,
+                      cards: [
+                        PortalServiceCard(
+                          icon: Icons.layers,
+                          accentColor: saffronPrimary,
+                          title: 'Work Demand Batches & History',
+                          subtitle:
+                              'নতুন Batch তৈরি, Active Batch পরিবর্তন এবং পুরনো Batch-এর Excel/PDF দেখুন।',
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => DemandBatchesScreen(
+                                panchayat: liveGp,
+                                adminUser: widget.adminUser,
+                              ),
+                            ),
+                          ),
+                        ),
+                        PortalServiceCard(
+                          icon: Icons.upload_file,
+                          accentColor: Colors.teal.shade700,
+                          title: 'Upload Master Excel (.xlsx)',
+                          subtitle:
+                              'Col A (Job Card), Col B (Name) ও Col C (Sansad/Booth) আপলোড করুন।',
+                          onTap: () async {
+                            await Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => ExcelUploadScreen(
+                                  panchayat: liveGp,
+                                  adminUser: widget.adminUser,
+                                ),
+                              ),
+                            );
+                            _refreshCounts(liveGp.effectiveBatchId);
+                          },
+                        ),
+                        PortalServiceCard(
+                          icon: Icons.edit_document,
+                          accentColor: Colors.deepPurple,
+                          title: 'Job Card Management',
+                          subtitle:
+                              'একক Job Card যোগ, Sansad পরিবর্তন অথবা ডিলিট করুন।',
+                          onTap: () async {
+                            await Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => JobCardManageScreen(
+                                  panchayat: liveGp,
+                                  adminUser: widget.adminUser,
+                                ),
+                              ),
+                            );
+                            _refreshCounts(liveGp.effectiveBatchId);
+                          },
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}

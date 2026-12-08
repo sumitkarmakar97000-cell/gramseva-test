@@ -9,6 +9,7 @@ import '../../core/services/auth_service.dart';
 import '../../core/services/excel_service.dart';
 import '../../core/services/firestore_service.dart';
 import '../../core/services/pdf_service.dart';
+import '../../core/widgets/portal_shell.dart';
 import '../admin/activity_log_screen.dart';
 import '../admin/admin_schemes_screen.dart';
 import '../auth/subscription_blocked_screen.dart';
@@ -75,6 +76,16 @@ class _PradhanDashboardState extends State<PradhanDashboard> {
     }
   }
 
+  Future<void> _logout() async {
+    await AuthService().logout();
+    if (!mounted) return;
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(builder: (_) => const HomeScreen()),
+      (_) => false,
+    );
+  }
+
   Future<void> _exportBatch(PanchayatModel liveGp,
       {required bool asPdf}) async {
     if (_exporting) return;
@@ -125,6 +136,50 @@ class _PradhanDashboardState extends State<PradhanDashboard> {
     }
   }
 
+  void _openSchemes(PanchayatModel liveGp) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => AdminSchemesScreen(
+          panchayat: liveGp,
+          adminUser: widget.pradhanUser,
+          readOnly: true,
+        ),
+      ),
+    );
+  }
+
+  void _openPayment(PanchayatModel liveGp) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PaymentMonitoringScreen(
+          panchayat: liveGp,
+          currentUser: widget.pradhanUser,
+          readOnly: true,
+        ),
+      ),
+    );
+  }
+
+  void _openStatus(PanchayatModel liveGp) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => JobCardStatusScreen(panchayat: liveGp),
+      ),
+    );
+  }
+
+  void _openLogs(PanchayatModel liveGp) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ActivityLogScreen(panchayat: liveGp),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     const saffronPrimary = Color(0xFFE65100);
@@ -158,7 +213,6 @@ class _PradhanDashboardState extends State<PradhanDashboard> {
           });
         }
 
-        // Group batch selections by submitting Member / Supervisor
         final Map<String, int> bySubmitter = {};
         for (final sel in _batchSelections) {
           final label = sel.userName.isEmpty
@@ -173,100 +227,114 @@ class _PradhanDashboardState extends State<PradhanDashboard> {
             ? DateFormat('dd MMM yyyy').format(liveGp.expiryDate!)
             : 'N/A';
 
-        return Scaffold(
-          backgroundColor: const Color(0xFFFDF6F0),
-          appBar: AppBar(
-            backgroundColor: pradhanAccent,
-            foregroundColor: Colors.white,
-            title: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(liveGp.name, style: const TextStyle(fontSize: 16)),
-                Text(
-                  'Panchayat Pradhan • ${widget.pradhanUser.userName}',
-                  style: const TextStyle(fontSize: 12),
-                ),
-              ],
+        return PortalSidebarShell(
+          title: liveGp.name,
+          subtitle: 'Panchayat Pradhan • ${liveGp.code}',
+          footerLine: '${widget.pradhanUser.userName} (প্রধান)',
+          sidebarColor: pradhanAccent,
+          accentColor: pradhanAccent,
+          onRefresh: () => _loadOverview(liveGp.effectiveBatchId),
+          onLogout: _logout,
+          navItems: [
+            PortalNavItem(
+              icon: Icons.dashboard,
+              label: 'Executive Overview',
+              active: true,
+              onTap: () {},
             ),
-            actions: [
-              IconButton(
-                icon: const Icon(Icons.refresh),
-                tooltip: 'Refresh Overview',
-                onPressed: () => _loadOverview(liveGp.effectiveBatchId),
-              ),
-              IconButton(
-                icon: const Icon(Icons.logout),
-                tooltip: 'Logout',
-                onPressed: () async {
-                  await AuthService().logout();
-                  if (!context.mounted) return;
-                  Navigator.pushAndRemoveUntil(
-                    context,
-                    MaterialPageRoute(builder: (_) => const HomeScreen()),
-                    (_) => false,
-                  );
-                },
-              ),
-            ],
-          ),
+            PortalNavItem(
+              icon: Icons.assignment_turned_in,
+              label: 'GP Schemes Overview',
+              onTap: () => _openSchemes(liveGp),
+            ),
+            PortalNavItem(
+              icon: Icons.payments_outlined,
+              label: 'Payment Monitoring',
+              badge: 'New',
+              onTap: () => _openPayment(liveGp),
+            ),
+            PortalNavItem(
+              icon: Icons.fact_check_outlined,
+              label: 'Job Card & e-KYC',
+              onTap: () => _openStatus(liveGp),
+            ),
+            PortalNavItem(
+              icon: Icons.history,
+              label: 'Activity Audit Log',
+              onTap: () => _openLogs(liveGp),
+            ),
+          ],
           body: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(20),
             child: Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 960),
+                constraints: const BoxConstraints(maxWidth: 1000),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Executive Welcome Card
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(18),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [pradhanAccent, saffronPrimary],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
+                    // Welcome Header
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      runSpacing: 10,
+                      spacing: 12,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'স্বাগতম, ${widget.pradhanUser.userName} (প্রধান)',
+                              style: const TextStyle(
+                                fontSize: 22,
+                                fontWeight: FontWeight.bold,
+                                color: pradhanAccent,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '${liveGp.name} (${liveGp.code}) • Plan: ${liveGp.planType.toUpperCase()} • Valid till $expiryText (${liveGp.daysRemaining} days)',
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: Colors.grey.shade700,
+                              ),
+                            ),
+                          ],
                         ),
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'স্বাগতম, ${widget.pradhanUser.userName} (প্রধান)',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 20,
-                              fontWeight: FontWeight.bold,
-                            ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 7),
+                          decoration: BoxDecoration(
+                            color: Colors.orange.shade50,
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(color: Colors.orange.shade200),
                           ),
-                          const SizedBox(height: 6),
-                          Text(
-                            '${liveGp.name} (${liveGp.code}) • Active Batch: ${liveGp.effectiveBatchName}',
-                            style: const TextStyle(
-                              color: Colors.white70,
-                              fontSize: 13.5,
-                            ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.layers,
+                                  size: 16, color: pradhanAccent),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Active Batch: ${liveGp.effectiveBatchName}',
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.bold,
+                                  color: pradhanAccent,
+                                ),
+                              ),
+                            ],
                           ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Plan: ${liveGp.planType.toUpperCase()} • Valid till $expiryText (${liveGp.daysRemaining} days left)',
-                            style: const TextStyle(
-                              color: Colors.white70,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 16),
 
-                    // KPI Grid
+                    // KPI Strip
                     LayoutBuilder(
                       builder: (context, constraints) {
-                        final isWide = constraints.maxWidth >= 680;
-                        final cards = [
-                          _KpiTile(
+                        final isWide = constraints.maxWidth >= 700;
+                        final kpis = [
+                          PortalKpiCard(
                             title: 'Active Batch Demands',
                             value: _loading
                                 ? '...'
@@ -275,32 +343,32 @@ class _PradhanDashboardState extends State<PradhanDashboard> {
                             icon: Icons.work_history,
                             color: Colors.green.shade700,
                           ),
-                          _KpiTile(
+                          PortalKpiCard(
                             title: 'Pending Schemes (Q–AN)',
                             value: _loading
                                 ? '...'
                                 : '${_counts?.pendingSchemesCount ?? 0}',
-                            subtitle: 'Office verification বাকি',
+                            subtitle: 'Office entry বাকি',
                             icon: Icons.pending_actions,
                             color: Colors.purple.shade700,
                           ),
-                          _KpiTile(
+                          PortalKpiCard(
                             title: 'Status Register Cards',
                             value: _loading
                                 ? '...'
                                 : '${_statusMeta?.totalRecords ?? _counts?.jobCardsCount ?? 0}',
                             subtitle: _statusMeta != null
-                                ? '${_statusMeta!.totalHouseholds} টি পরিবার (${_statusMeta!.villages.length} গ্রাম)'
+                                ? '${_statusMeta!.totalHouseholds} টি পরিবার'
                                 : 'Master Job Cards',
                             icon: Icons.badge,
                             color: const Color(0xFF0284C7),
                           ),
-                          _KpiTile(
+                          PortalKpiCard(
                             title: 'GP Team Members',
                             value: _loading
                                 ? '...'
                                 : '${_counts?.usersCount ?? 0}',
-                            subtitle: 'Supervisor / Member / Staff',
+                            subtitle: 'Member / Supervisor / Staff',
                             icon: Icons.groups,
                             color: saffronPrimary,
                           ),
@@ -309,10 +377,10 @@ class _PradhanDashboardState extends State<PradhanDashboard> {
                         if (isWide) {
                           return Row(
                             children: [
-                              for (int i = 0; i < cards.length; i++) ...[
-                                Expanded(child: cards[i]),
-                                if (i < cards.length - 1)
-                                  const SizedBox(width: 10),
+                              for (int i = 0; i < kpis.length; i++) ...[
+                                Expanded(child: kpis[i]),
+                                if (i < kpis.length - 1)
+                                  const SizedBox(width: 12),
                               ],
                             ],
                           );
@@ -321,17 +389,17 @@ class _PradhanDashboardState extends State<PradhanDashboard> {
                           children: [
                             Row(
                               children: [
-                                Expanded(child: cards[0]),
+                                Expanded(child: kpis[0]),
                                 const SizedBox(width: 10),
-                                Expanded(child: cards[1]),
+                                Expanded(child: kpis[1]),
                               ],
                             ),
                             const SizedBox(height: 10),
                             Row(
                               children: [
-                                Expanded(child: cards[2]),
+                                Expanded(child: kpis[2]),
                                 const SizedBox(width: 10),
-                                Expanded(child: cards[3]),
+                                Expanded(child: kpis[3]),
                               ],
                             ),
                           ],
@@ -342,39 +410,52 @@ class _PradhanDashboardState extends State<PradhanDashboard> {
                     if (_statusMeta != null &&
                         _statusMeta!.statusCounts.isNotEmpty) ...[
                       const SizedBox(height: 14),
-                      Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(14),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'e-KYC ও Job Card স্ট্যাটাস সামারি',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 14.5,
-                                ),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: Colors.grey.shade300),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'e-KYC ও Job Card স্ট্যাটাস সামারি',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14,
                               ),
-                              const SizedBox(height: 8),
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 6,
-                                children: _statusMeta!.statusCounts.entries
-                                    .map((e) => Chip(
-                                          visualDensity: VisualDensity.compact,
-                                          label: Text('${e.key}: ${e.value}'),
-                                        ))
-                                    .toList(),
-                              ),
-                            ],
-                          ),
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: _statusMeta!.statusCounts.entries
+                                  .map((e) => Chip(
+                                        visualDensity: VisualDensity.compact,
+                                        label: Text('${e.key}: ${e.value}'),
+                                      ))
+                                  .toList(),
+                            ),
+                          ],
                         ),
                       ),
                     ],
 
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 20),
+                    const Text(
+                      'মনিটরিং ও রিপোর্ট (Pradhan Workspace)',
+                      style: TextStyle(
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF1F2937),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
 
-                    // Live Schemes Summary Stream
+                    // Box-Box Service Grid
                     StreamBuilder<List<SchemeEntryModel>>(
                       stream: _firestoreService.watchSchemeEntries(liveGp.id),
                       builder: (context, schemeSnap) {
@@ -386,136 +467,65 @@ class _PradhanDashboardState extends State<PradhanDashboard> {
                             .where((e) => e.status == 'office_completed')
                             .length;
 
-                        return Card(
-                          child: ListTile(
-                            leading: CircleAvatar(
-                              backgroundColor: Colors.green.shade700,
-                              child: const Icon(Icons.assignment_turned_in,
-                                  color: Colors.white),
+                        return PortalCardGrid(
+                          maxColumns: 2,
+                          cards: [
+                            PortalServiceCard(
+                              icon: Icons.assignment_turned_in,
+                              accentColor: Colors.green.shade700,
+                              title: 'VB-G RAM-G Schemes Overview',
+                              subtitle:
+                                  'মোট Scheme: ${entries.length} টি • Completed: $doneCount • Pending Q–AN: $pendingCount (Excel/PDF ডাউনলোড)।',
+                              onTap: () => _openSchemes(liveGp),
                             ),
-                            title: const Text(
-                              'VB-G RAM-G Schemes Overview',
-                              style: TextStyle(fontWeight: FontWeight.bold),
+                            PortalServiceCard(
+                              icon: Icons.payments_outlined,
+                              accentColor: const Color(0xFF0F766E),
+                              badge: 'New',
+                              title: 'VB-G RAM-G Payment Monitoring',
+                              subtitle:
+                                  'Wagelist, FTO, Sanction নম্বর তালিকা দেখুন এবং FTO Copy ও Excel ডাউনলোড করুন।',
+                              onTap: () => _openPayment(liveGp),
                             ),
-                            subtitle: Text(
-                              'মোট Scheme: ${entries.length} টি • Office Completed: $doneCount • Pending Q–AN: $pendingCount',
+                            PortalServiceCard(
+                              icon: Icons.fact_check_outlined,
+                              accentColor: const Color(0xFF0284C7),
+                              title: 'Job Card & e-KYC Status Check',
+                              subtitle:
+                                  'গ্রাম/সংসদ, নাম বা Job Card নম্বর দিয়ে e-KYC, Deleted ও কাজের ইতিহাস দেখুন।',
+                              onTap: () => _openStatus(liveGp),
                             ),
-                            trailing:
-                                const Icon(Icons.arrow_forward_ios, size: 16),
-                            onTap: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => AdminSchemesScreen(
-                                  panchayat: liveGp,
-                                  adminUser: widget.pradhanUser,
-                                  readOnly: true,
-                                ),
-                              ),
+                            PortalServiceCard(
+                              icon: Icons.history,
+                              accentColor: Colors.brown,
+                              title: 'GP Activity Audit Log',
+                              subtitle:
+                                  'কোন Member, Supervisor বা Staff কখন কী কাজ করলো সম্পূর্ণ লগ দেখুন।',
+                              onTap: () => _openLogs(liveGp),
                             ),
-                          ),
+                          ],
                         );
                       },
                     ),
 
-                    const SizedBox(height: 8),
-
-                    Card(
-                      child: ListTile(
-                        leading: const CircleAvatar(
-                          backgroundColor: Color(0xFF0284C7),
-                          child: Icon(Icons.fact_check_outlined,
-                              color: Colors.white),
-                        ),
-                        title: const Text(
-                          'Job Card & e-KYC Status Check',
-                          style: TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                        subtitle: const Text(
-                          'গ্রাম/সংসদ, নাম বা Job Card নম্বর দিয়ে e-KYC, Deleted ও Work Demand ইতিহাস দেখুন',
-                        ),
-                        trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) =>
-                                JobCardStatusScreen(panchayat: liveGp),
-                          ),
-                        ),
-                      ),
-                    ),
-
-                    const SizedBox(height: 8),
-
-                    Card(
-                      child: ListTile(
-                        leading: const CircleAvatar(
-                          backgroundColor: Color(0xFF0F766E),
-                          child: Icon(Icons.payments_outlined,
-                              color: Colors.white),
-                        ),
-                        title: const Text(
-                          'VB-G RAM-G Payment Monitoring System',
-                          style: TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                        subtitle: const Text(
-                          'Wagelist, FTO ও Sanction তালিকা দেখুন এবং FTO Copy / Excel ডাউনলোড করুন',
-                        ),
-                        trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => PaymentMonitoringScreen(
-                              panchayat: liveGp,
-                              currentUser: widget.pradhanUser,
-                              readOnly: true,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-
-                    const SizedBox(height: 8),
-
-                    Card(
-                      child: ListTile(
-                        leading: const CircleAvatar(
-                          backgroundColor: Colors.brown,
-                          child: Icon(Icons.history, color: Colors.white),
-                        ),
-                        title: const Text(
-                          'GP Activity Audit Log',
-                          style: TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                        subtitle: const Text(
-                          'কোন Member, Supervisor বা Staff কখন কী কাজ করলো দেখুন',
-                        ),
-                        trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) =>
-                                ActivityLogScreen(panchayat: liveGp),
-                          ),
-                        ),
-                      ),
-                    ),
-
-                    const SizedBox(height: 18),
+                    const SizedBox(height: 22),
 
                     // Active Batch Breakdown + Quick Exports
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 10,
+                      runSpacing: 8,
                       children: [
-                        Expanded(
-                          child: Text(
-                            'Active Batch Work Demand (${_batchSelections.length})',
-                            style: const TextStyle(
-                              fontSize: 16.5,
-                              fontWeight: FontWeight.bold,
-                            ),
+                        Text(
+                          'Active Batch Work Demand (${_batchSelections.length})',
+                          style: const TextStyle(
+                            fontSize: 16.5,
+                            fontWeight: FontWeight.bold,
                           ),
                         ),
                         Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
                             OutlinedButton.icon(
                               icon: const Icon(Icons.table_view, size: 18),
@@ -543,17 +553,26 @@ class _PradhanDashboardState extends State<PradhanDashboard> {
                     ),
                     const SizedBox(height: 8),
                     if (submitters.isEmpty)
-                      Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Text(
-                            '"${liveGp.effectiveBatchName}" ব্যাচে এখনো কোনো Member বা Supervisor Work Demand জমা দেননি।',
-                            style: TextStyle(color: Colors.grey.shade700),
-                          ),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: Colors.grey.shade300),
+                        ),
+                        child: Text(
+                          '"${liveGp.effectiveBatchName}" ব্যাচে এখনো কোনো Member বা Supervisor Work Demand জমা দেননি।',
+                          style: TextStyle(color: Colors.grey.shade700),
                         ),
                       )
                     else
-                      Card(
+                      Container(
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: Colors.grey.shade300),
+                        ),
                         child: ListView.separated(
                           shrinkWrap: true,
                           physics: const NeverScrollableScrollPhysics(),
@@ -599,69 +618,6 @@ class _PradhanDashboardState extends State<PradhanDashboard> {
           ),
         );
       },
-    );
-  }
-}
-
-class _KpiTile extends StatelessWidget {
-  final String title;
-  final String value;
-  final String subtitle;
-  final IconData icon;
-  final Color color;
-
-  const _KpiTile({
-    required this.title,
-    required this.value,
-    required this.subtitle,
-    required this.icon,
-    required this.color,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      elevation: 1.5,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(icon, color: color, size: 20),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: Colors.grey.shade700,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              value,
-              style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.bold,
-                color: color,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              subtitle,
-              style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
-        ),
-      ),
     );
   }
 }
