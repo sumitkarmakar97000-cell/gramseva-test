@@ -299,9 +299,7 @@ class _AdminDemandScreenState extends State<AdminDemandScreen> {
                       ),
                       const SizedBox(height: 12),
                     ],
-                    if (!_loading &&
-                        !_isChunked &&
-                        (_counts?.jobCardsCount ?? 0) > 0) ...[
+                    if (!_loading && !_isChunked) ...[
                       Card(
                         color: Colors.blue.shade50,
                         shape: RoundedRectangleBorder(

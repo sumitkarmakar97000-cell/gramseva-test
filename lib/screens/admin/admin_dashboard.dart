@@ -184,7 +184,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
           title: liveGp.name,
           subtitle: 'GP Admin • Code: ${liveGp.code}',
           footerLine:
-              '${widget.adminUser.userName} • ${liveGp.planType.toUpperCase()} ($daysLeft days) • v2.3',
+              '${widget.adminUser.userName} • ${liveGp.planType.toUpperCase()} ($daysLeft days) • v2.4',
           sidebarColor: saffronDark,
           accentColor: saffronPrimary,
           onRefresh: () => _refreshCounts(liveGp.effectiveBatchId),
