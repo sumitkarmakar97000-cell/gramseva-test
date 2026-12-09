@@ -207,7 +207,21 @@ class HomeScreen extends StatelessWidget {
                                     accentColor: Color(0xFF0284C7),
                                     title: 'Job Card Status Check',
                                     subtitle:
-                                        'Gram Panchayat লগইন করে Job Card ও কাজের অবস্থা যাচাই করুন।',
+                                        'Gram Panchayat লগইন করে Job Card, e-KYC ও কাজের অবস্থা যাচাই করুন।',
+                                  ),
+                                  const _PlatformServiceItem(
+                                    icon: Icons.payments_outlined,
+                                    accentColor: Color(0xFF0F766E),
+                                    title: 'Payment Monitoring System',
+                                    subtitle:
+                                        'Scheme, Wagelist, FTO অ্যামাউন্ট ম্যাচ/মিসম্যাচ যাচাই, FTO Copy ও Excel ডাউনলোড করুন।',
+                                  ),
+                                  const _PlatformServiceItem(
+                                    icon: Icons.pending_actions_outlined,
+                                    accentColor: Color(0xFFB91C1C),
+                                    title: 'Muster Roll Monitoring System',
+                                    subtitle:
+                                        'Issued ও Filled রিপোর্ট ম্যাচ করে Pending E-MR ও T+8 অনুযায়ী Overdue দিন দেখুন।',
                                   ),
                                 ];
 
