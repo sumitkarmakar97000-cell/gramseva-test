@@ -226,6 +226,14 @@ service cloud.firestore {
             || ((isOfficeStaffOrAdmin(gpId) || isPradhan(gpId)) && isGpSubscriptionActive(gpId));
         }
       }
+
+      match /muster_pending_chunks/{chunkId} {
+        allow read: if isSuperAdmin()
+          || ((isOfficeStaffOrAdmin(gpId) || isPradhan(gpId))
+              && isGpSubscriptionActive(gpId));
+        allow write: if isSuperAdmin()
+          || (isOfficeStaffOrAdmin(gpId) && isGpSubscriptionActive(gpId));
+      }
     }
   }
 }

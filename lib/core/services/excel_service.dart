@@ -1,7 +1,10 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:excel/excel.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:intl/intl.dart';
 import '../models/job_card_status_model.dart';
+import '../models/muster_roll_model.dart';
 import '../models/payment_monitoring_model.dart';
 import '../models/scheme_entry_model.dart';
 import '../models/scheme_model.dart';
@@ -35,6 +38,20 @@ class StatusExcelParseResult {
     required this.statusCounts,
     required this.totalHouseholds,
     required this.hasAadhaarSheet,
+  });
+}
+
+class MusterReportParseResult {
+  final List<MusterRollRow> rows;
+  final String fileName;
+  final String panchayatLabel;
+  final String financialYear;
+
+  const MusterReportParseResult({
+    required this.rows,
+    required this.fileName,
+    required this.panchayatLabel,
+    required this.financialYear,
   });
 }
 
@@ -887,6 +904,421 @@ class ExcelService {
     final cleanPrefix =
         filePrefix.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
     final fileName = '${cleanPrefix}_Payment_Monitoring_$dateStr.xlsx';
+
+    final fileBytes = excel.save();
+    if (fileBytes == null) {
+      throw Exception('Excel ফাইল তৈরি করতে সমস্যা হয়েছে।');
+    }
+
+    return saveFileBytes(
+      bytes: fileBytes,
+      fileName: fileName,
+      mimeType:
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+  }
+
+  // -------------------- VB-G RAM-G Muster Roll Pending & T+8 --------------------
+
+  String _decodeHtmlEntities(String text) {
+    return text
+        .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), ' ')
+        .replaceAll(RegExp(r'<[^>]+>'), ' ')
+        .replaceAll('&nbsp;', ' ')
+        .replaceAll('&amp;', '&')
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&#39;', "'")
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+  }
+
+  List<List<String>> _extractHtmlTableRows(String html) {
+    final rows = <List<String>>[];
+    final trRegex = RegExp(r'<tr[^>]*>(.*?)</tr>',
+        caseSensitive: false, dotAll: true);
+    final tdRegex = RegExp(r'<t[dh][^>]*>(.*?)</t[dh]>',
+        caseSensitive: false, dotAll: true);
+
+    for (final trMatch in trRegex.allMatches(html)) {
+      final cells = <String>[];
+      for (final tdMatch in tdRegex.allMatches(trMatch.group(1) ?? '')) {
+        cells.add(_decodeHtmlEntities(tdMatch.group(1) ?? ''));
+      }
+      if (cells.isNotEmpty) {
+        rows.add(cells);
+      }
+    }
+    return rows;
+  }
+
+  List<List<String>> _extractDelimitedRows(String text, String delimiter) {
+    final rows = <List<String>>[];
+    for (final line in const LineSplitter().convert(text)) {
+      if (line.trim().isEmpty) continue;
+      final cells = line
+          .split(delimiter)
+          .map((c) => c.trim().replaceAll(RegExp(r'^"|"$'), ''))
+          .toList();
+      if (cells.isNotEmpty) rows.add(cells);
+    }
+    return rows;
+  }
+
+  ({String from, String to}) _splitDateRange(String raw) {
+    final cleaned = raw.trim();
+    if (cleaned.isEmpty) return (from: '', to: '');
+    final dateMatches = RegExp(r'\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}[/-]\d{1,2}[/-]\d{1,2}')
+        .allMatches(cleaned)
+        .map((m) => m.group(0) ?? '')
+        .toList();
+    if (dateMatches.length >= 2) {
+      return (from: dateMatches.first, to: dateMatches.last);
+    }
+    if (dateMatches.length == 1) {
+      return (from: dateMatches.first, to: dateMatches.first);
+    }
+    return (from: cleaned, to: cleaned);
+  }
+
+  ({String name, String code}) _splitProjectNameAndCode(String raw) {
+    final cleaned = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (cleaned.isEmpty) return (name: '', code: '');
+    final codeMatch = RegExp(r'\(([^()]+)\)\s*$').firstMatch(cleaned);
+    if (codeMatch != null) {
+      final code = (codeMatch.group(1) ?? '').trim();
+      final name = cleaned.substring(0, codeMatch.start).trim();
+      return (name: name.isEmpty ? cleaned : name, code: code);
+    }
+    return (name: cleaned, code: '');
+  }
+
+  Future<MusterReportParseResult?> pickAndParseMusterReport() async {
+    final picked = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['xls', 'xlsx', 'html', 'htm', 'csv', 'txt'],
+      withData: true,
+    );
+    if (picked == null || picked.files.isEmpty) return null;
+
+    final file = picked.files.first;
+    final Uint8List? bytes =
+        file.bytes ?? await readFileBytesFromPath(file.path);
+    if (bytes == null) {
+      throw Exception('ফাইলটি পড়া যায়নি।');
+    }
+
+    return parseMusterReportBytes(bytes: bytes, fileName: file.name);
+  }
+
+  MusterReportParseResult parseMusterReportBytes({
+    required Uint8List bytes,
+    required String fileName,
+  }) {
+    String fy = '';
+    String gpLabel = '';
+    late final List<List<String>> tableRows;
+
+    final utf8Text = utf8.decode(bytes, allowMalformed: true);
+    final lowerSample =
+        utf8Text.substring(0, utf8Text.length > 4000 ? 4000 : utf8Text.length)
+            .toLowerCase();
+
+    final isHtml = lowerSample.contains('<table') ||
+        lowerSample.contains('<tr') ||
+        lowerSample.contains('<div') ||
+        lowerSample.contains('<html');
+
+    if (isHtml) {
+      final fyMatch = RegExp(r'financial\s+year\s+(\d{4}\s*-\s*\d{4})',
+              caseSensitive: false)
+          .firstMatch(utf8Text);
+      if (fyMatch != null) {
+        fy = (fyMatch.group(1) ?? '').replaceAll(RegExp(r'\s+'), '');
+      }
+      final gpMatch = RegExp(
+              r'Panchayat\s*:\s*(?:</b>)?\s*([^<\r\n]+)',
+              caseSensitive: false)
+          .firstMatch(utf8Text);
+      if (gpMatch != null) {
+        gpLabel = _decodeHtmlEntities(gpMatch.group(1) ?? '');
+      }
+      tableRows = _extractHtmlTableRows(utf8Text);
+    } else if (fileName.toLowerCase().endsWith('.csv')) {
+      tableRows = _extractDelimitedRows(utf8Text, ',');
+    } else if (fileName.toLowerCase().endsWith('.txt') &&
+        utf8Text.contains('\t')) {
+      tableRows = _extractDelimitedRows(utf8Text, '\t');
+    } else {
+      final excel = Excel.decodeBytes(bytes);
+      if (excel.tables.isEmpty) {
+        throw Exception('Excel ফাইলে কোনো Sheet পাওয়া যায়নি।');
+      }
+      final Sheet sheet = excel.tables.values.first;
+      tableRows = sheet.rows
+          .map((row) =>
+              row.map((cell) => cell?.value?.toString().trim() ?? '').toList())
+          .toList();
+    }
+
+    if (tableRows.isEmpty) {
+      throw Exception('ফাইলের ভেতরে কোনো টেবিল ডেটা পাওয়া যায়নি।');
+    }
+
+    // Locate header row containing E-MR No. or Project Name
+    int headerIdx = -1;
+    int colDistrict = 1;
+    int colBlock = 2;
+    int colGp = 3;
+    int colAgency = 4;
+    int colProject = 5;
+    int colEmr = 6;
+    int colDates = 7;
+
+    for (int i = 0; i < tableRows.length && i < 20; i++) {
+      final row = tableRows[i];
+      final joined = row.map((e) => e.toLowerCase()).join(' | ');
+      if ((joined.contains('e-mr') ||
+              joined.contains('emr') ||
+              joined.contains('muster')) &&
+          (joined.contains('project') ||
+              joined.contains('datefrom') ||
+              joined.contains('date'))) {
+        headerIdx = i;
+        for (int c = 0; c < row.length; c++) {
+          final h = row[c].toLowerCase().trim();
+          if (h.contains('district')) {
+            colDistrict = c;
+          } else if (h == 'block' || h.contains('block')) {
+            colBlock = c;
+          } else if (h == 'gp' || h.contains('panchayat')) {
+            colGp = c;
+          } else if (h.contains('agency') || h.contains('implementing')) {
+            colAgency = c;
+          } else if (h.contains('project') || h.contains('work')) {
+            colProject = c;
+          } else if (h.contains('e-mr') || h.contains('emr') || h.contains('mr no')) {
+            colEmr = c;
+          } else if (h.contains('datefrom') || h.contains('dateto') || h.contains('date')) {
+            colDates = c;
+          }
+        }
+        break;
+      }
+    }
+
+    String safeCell(List<String> row, int idx) =>
+        (idx >= 0 && idx < row.length) ? row[idx].trim() : '';
+
+    final parsedRows = <MusterRollRow>[];
+    final seenKeys = <String>{};
+
+    for (int i = headerIdx + 1; i < tableRows.length; i++) {
+      final row = tableRows[i];
+      if (row.length < 4) continue;
+      final projectRaw = safeCell(row, colProject);
+      final emrRaw = _cleanSerialNumber(safeCell(row, colEmr));
+      final datesRaw = safeCell(row, colDates);
+
+      if (projectRaw.isEmpty && emrRaw.isEmpty) continue;
+      final lowerEmr = emrRaw.toLowerCase();
+      if (lowerEmr.contains('e-mr') || lowerEmr == 'total') continue;
+      if (projectRaw.toLowerCase().contains('project name')) continue;
+      if (emrRaw.isEmpty) continue;
+
+      final proj = _splitProjectNameAndCode(projectRaw);
+      final dates = _splitDateRange(datesRaw);
+      final gp = safeCell(row, colGp);
+      if (gpLabel.isEmpty && gp.isNotEmpty) {
+        gpLabel = gp;
+      }
+
+      final item = MusterRollRow(
+        district: safeCell(row, colDistrict),
+        block: safeCell(row, colBlock),
+        gp: gp,
+        implementingAgency: safeCell(row, colAgency),
+        projectName: proj.name,
+        projectCode: proj.code,
+        emrNo: emrRaw,
+        dateFrom: dates.from,
+        dateTo: dates.to,
+        dateRangeRaw: datesRaw,
+      );
+
+      if (seenKeys.add(item.matchKey)) {
+        parsedRows.add(item);
+      }
+    }
+
+    if (parsedRows.isEmpty) {
+      throw Exception(
+          '"$fileName" ফাইলে কোনো বৈধ E-MR রো পাওয়া যায়নি। সরকারি রিপোর্টের Excel View বা HTML ফাইল দিন।');
+    }
+
+    return MusterReportParseResult(
+      rows: parsedRows,
+      fileName: fileName,
+      panchayatLabel: gpLabel,
+      financialYear: fy,
+    );
+  }
+
+  List<MusterRollRow> matchPendingMusterRolls({
+    required List<MusterRollRow> issuedRows,
+    required List<MusterRollRow> filledRows,
+    List<MusterRollRow> zeroAttendanceRows = const [],
+  }) {
+    final completedExactKeys = <String>{};
+    final completedFallbackKeys = <String>{};
+
+    for (final row in [...filledRows, ...zeroAttendanceRows]) {
+      completedExactKeys.add(row.matchKey);
+      completedFallbackKeys.add(row.fallbackMatchKey);
+    }
+
+    final pending = <MusterRollRow>[];
+    for (final row in issuedRows) {
+      final isDone = completedExactKeys.contains(row.matchKey) ||
+          (row.dateRangeRaw.trim().isEmpty &&
+              completedFallbackKeys.contains(row.fallbackMatchKey));
+      if (!isDone) {
+        pending.add(row);
+      }
+    }
+
+    final now = DateTime.now();
+    pending.sort((a, b) {
+      final da = a.daysSinceCloseAt(now) ?? -99999;
+      final db = b.daysSinceCloseAt(now) ?? -99999;
+      final cmp = db.compareTo(da);
+      if (cmp != 0) return cmp;
+      return a.emrNo.compareTo(b.emrNo);
+    });
+    return pending;
+  }
+
+  Future<SavedFileResult> generateMusterPendingExcel({
+    required String filePrefix,
+    required List<MusterRollRow> pendingRows,
+    required String panchayatName,
+    MusterPendingMeta? meta,
+  }) async {
+    final now = DateTime.now();
+    final excel = Excel.createExcel();
+    final Sheet sheet = excel['Pending_Muster_T8'];
+    excel.delete('Sheet1');
+
+    final headerStyle = CellStyle(
+      bold: true,
+      backgroundColorHex: ExcelColor.fromHexString('#BF360C'),
+      fontColorHex: ExcelColor.fromHexString('#FFFFFF'),
+      horizontalAlign: HorizontalAlign.Center,
+    );
+
+    const headers = [
+      'SL',
+      'Block',
+      'GP',
+      'Work Code',
+      'Project / Work Name',
+      'E-MR No.',
+      'Date From',
+      'Muster End Date (T)',
+      'T+8 Due Date',
+      'Days Since Close (T+X)',
+      'Overdue Beyond T+8 (Days)',
+      'T+8 Status',
+      'Implementing Agency',
+    ];
+
+    for (int i = 0; i < headers.length; i++) {
+      final cell = sheet
+          .cell(CellIndex.indexByColumnRow(columnIndex: i, rowIndex: 0));
+      cell.value = TextCellValue(headers[i]);
+      cell.cellStyle = headerStyle;
+    }
+
+    for (int i = 0; i < pendingRows.length; i++) {
+      final r = pendingRows[i];
+      final rowIdx = i + 1;
+      final since = r.daysSinceCloseAt(now);
+      final overdue = r.overdueDaysBeyondT8(now);
+
+      sheet
+          .cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: rowIdx))
+          .value = IntCellValue(i + 1);
+
+      final vals = [
+        r.block,
+        r.gp.isEmpty ? panchayatName : r.gp,
+        r.projectCode,
+        r.projectName,
+        r.emrNo,
+        r.dateFrom,
+        r.dateTo,
+        r.t8DueDateFormatted,
+        since == null ? '-' : (since >= 0 ? 'T+$since' : '$since'),
+        '$overdue',
+        r.statusLabelEn(now),
+        r.implementingAgency,
+      ];
+      for (int c = 0; c < vals.length; c++) {
+        sheet
+            .cell(CellIndex.indexByColumnRow(
+                columnIndex: c + 1, rowIndex: rowIdx))
+            .value = TextCellValue(vals[c]);
+      }
+    }
+
+    // Sheet 2: Work-wise summary
+    final Sheet summarySheet = excel['Work_Summary'];
+    const summaryHeaders = [
+      'SL',
+      'Work Code',
+      'Project / Work Name',
+      'Total Pending MRs',
+      'Overdue (>T+8) MRs',
+      'Earliest Muster End Date',
+      'Max Days Pending (T+X)',
+      'Max Overdue Past T+8 (Days)',
+    ];
+    for (int i = 0; i < summaryHeaders.length; i++) {
+      final cell = summarySheet
+          .cell(CellIndex.indexByColumnRow(columnIndex: i, rowIndex: 0));
+      cell.value = TextCellValue(summaryHeaders[i]);
+      cell.cellStyle = headerStyle;
+    }
+
+    final summaries = MusterWorkSummary.summarize(pendingRows, now);
+    for (int i = 0; i < summaries.length; i++) {
+      final s = summaries[i];
+      final rowIdx = i + 1;
+      summarySheet
+          .cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: rowIdx))
+          .value = IntCellValue(i + 1);
+      final vals = [
+        s.projectCode,
+        s.projectName,
+        '${s.pendingCount}',
+        '${s.overdueCount}',
+        s.earliestEndDate,
+        'T+${s.maxDaysSinceClose}',
+        '${s.maxOverdueDays}',
+      ];
+      for (int c = 0; c < vals.length; c++) {
+        summarySheet
+            .cell(CellIndex.indexByColumnRow(
+                columnIndex: c + 1, rowIndex: rowIdx))
+            .value = TextCellValue(vals[c]);
+      }
+    }
+
+    final dateStr = DateFormat('yyyy-MM-dd').format(now);
+    final cleanPrefix =
+        filePrefix.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    final fileName = '${cleanPrefix}_Muster_Pending_T8_$dateStr.xlsx';
 
     final fileBytes = excel.save();
     if (fileBytes == null) {

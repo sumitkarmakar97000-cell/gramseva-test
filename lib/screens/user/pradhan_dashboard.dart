@@ -15,6 +15,7 @@ import '../admin/admin_schemes_screen.dart';
 import '../auth/subscription_blocked_screen.dart';
 import '../home/home_screen.dart';
 import 'job_card_status_view.dart';
+import 'muster_t8_tracker_screen.dart';
 import 'payment_monitoring_screen.dart';
 
 class PradhanDashboard extends StatefulWidget {
@@ -162,6 +163,19 @@ class _PradhanDashboardState extends State<PradhanDashboard> {
     );
   }
 
+  void _openMusterT8(PanchayatModel liveGp) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => MusterT8TrackerScreen(
+          panchayat: liveGp,
+          currentUser: widget.pradhanUser,
+          readOnly: true,
+        ),
+      ),
+    );
+  }
+
   void _openStatus(PanchayatModel liveGp) {
     Navigator.push(
       context,
@@ -250,8 +264,13 @@ class _PradhanDashboardState extends State<PradhanDashboard> {
             PortalNavItem(
               icon: Icons.payments_outlined,
               label: 'Payment Monitoring',
-              badge: 'New',
               onTap: () => _openPayment(liveGp),
+            ),
+            PortalNavItem(
+              icon: Icons.pending_actions_outlined,
+              label: 'Muster Roll T+8',
+              badge: 'New',
+              onTap: () => _openMusterT8(liveGp),
             ),
             PortalNavItem(
               icon: Icons.fact_check_outlined,
@@ -481,11 +500,19 @@ class _PradhanDashboardState extends State<PradhanDashboard> {
                             PortalServiceCard(
                               icon: Icons.payments_outlined,
                               accentColor: const Color(0xFF0F766E),
-                              badge: 'New',
                               title: 'VB-G RAM-G Payment Monitoring',
                               subtitle:
                                   'Wagelist, FTO, Sanction নম্বর তালিকা দেখুন এবং FTO Copy ও Excel ডাউনলোড করুন।',
                               onTap: () => _openPayment(liveGp),
+                            ),
+                            PortalServiceCard(
+                              icon: Icons.pending_actions_outlined,
+                              accentColor: Colors.red.shade700,
+                              badge: 'New',
+                              title: 'Muster Roll Pending (T+8)',
+                              subtitle:
+                                  'কোন কাজের কতটি Unskilled মাস্টার রোল T+8 পেরিয়ে কত দিন ধরে পেন্ডিং দেখুন ও Excel নামান।',
+                              onTap: () => _openMusterT8(liveGp),
                             ),
                             PortalServiceCard(
                               icon: Icons.fact_check_outlined,

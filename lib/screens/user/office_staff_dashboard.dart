@@ -6,6 +6,7 @@ import '../../core/widgets/portal_shell.dart';
 import '../admin/admin_schemes_screen.dart';
 import '../home/home_screen.dart';
 import 'job_card_status_view.dart';
+import 'muster_t8_tracker_screen.dart';
 import 'payment_monitoring_screen.dart';
 import 'user_dashboard.dart';
 
@@ -46,6 +47,18 @@ class OfficeStaffDashboard extends StatelessWidget {
       context,
       MaterialPageRoute(
         builder: (_) => PaymentMonitoringScreen(
+          panchayat: panchayat,
+          currentUser: staffUser,
+        ),
+      ),
+    );
+  }
+
+  void _openMusterT8(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => MusterT8TrackerScreen(
           panchayat: panchayat,
           currentUser: staffUser,
         ),
@@ -106,8 +119,13 @@ class OfficeStaffDashboard extends StatelessWidget {
         PortalNavItem(
           icon: Icons.payments_outlined,
           label: 'Payment Monitoring',
-          badge: 'New',
           onTap: () => _openPaymentMonitoring(context),
+        ),
+        PortalNavItem(
+          icon: Icons.pending_actions_outlined,
+          label: 'Muster Roll T+8',
+          badge: 'New',
+          onTap: () => _openMusterT8(context),
         ),
         PortalNavItem(
           icon: Icons.work_outline,
@@ -206,11 +224,19 @@ class OfficeStaffDashboard extends StatelessWidget {
                     PortalServiceCard(
                       icon: Icons.payments_outlined,
                       accentColor: tealAccent,
-                      badge: 'New',
                       title: 'VB-G RAM-G Payment Monitoring System',
                       subtitle:
                           'Scheme Code, Wagelist, FTO, Date, Sanction No এন্ট্রি, FTO Copy আপলোড ও Excel ডাউনলোড করুন।',
                       onTap: () => _openPaymentMonitoring(context),
+                    ),
+                    PortalServiceCard(
+                      icon: Icons.pending_actions_outlined,
+                      accentColor: Colors.red.shade700,
+                      badge: 'New',
+                      title: 'Muster Roll Pending (T+8 Tracker)',
+                      subtitle:
+                          'সরকারি Issued ও Filled রিপোর্ট ম্যাচ করে Pending E-MR ও T+8 Overdue দিন বের করুন ও Excel ডাউনলোড করুন।',
+                      onTap: () => _openMusterT8(context),
                     ),
                     PortalServiceCard(
                       icon: Icons.work_outline,

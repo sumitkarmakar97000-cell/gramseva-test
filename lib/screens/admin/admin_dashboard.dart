@@ -7,6 +7,7 @@ import '../../core/services/firestore_service.dart';
 import '../../core/widgets/portal_shell.dart';
 import '../auth/subscription_blocked_screen.dart';
 import '../home/home_screen.dart';
+import '../user/muster_t8_tracker_screen.dart';
 import '../user/payment_monitoring_screen.dart';
 import 'activity_log_screen.dart';
 import 'admin_demand_screen.dart';
@@ -109,6 +110,18 @@ class _AdminDashboardState extends State<AdminDashboard> {
     );
   }
 
+  Future<void> _openMusterT8(PanchayatModel liveGp) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => MusterT8TrackerScreen(
+          panchayat: liveGp,
+          currentUser: widget.adminUser,
+        ),
+      ),
+    );
+  }
+
   Future<void> _openStatusUpload(PanchayatModel liveGp) async {
     await Navigator.push(
       context,
@@ -184,7 +197,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
           title: liveGp.name,
           subtitle: 'GP Admin • Code: ${liveGp.code}',
           footerLine:
-              '${widget.adminUser.userName} • ${liveGp.planType.toUpperCase()} ($daysLeft days) • v2.4',
+              '${widget.adminUser.userName} • ${liveGp.planType.toUpperCase()} ($daysLeft days) • v2.5',
           sidebarColor: saffronDark,
           accentColor: saffronPrimary,
           onRefresh: () => _refreshCounts(liveGp.effectiveBatchId),
@@ -210,8 +223,13 @@ class _AdminDashboardState extends State<AdminDashboard> {
             PortalNavItem(
               icon: Icons.payments_outlined,
               label: 'Payment Monitoring',
-              badge: 'New',
               onTap: () => _openPayment(liveGp),
+            ),
+            PortalNavItem(
+              icon: Icons.pending_actions_outlined,
+              label: 'Muster Roll T+8',
+              badge: 'New',
+              onTap: () => _openMusterT8(liveGp),
             ),
             PortalNavItem(
               icon: Icons.fact_check_outlined,
@@ -423,11 +441,19 @@ class _AdminDashboardState extends State<AdminDashboard> {
                         PortalServiceCard(
                           icon: Icons.payments_outlined,
                           accentColor: const Color(0xFF0F766E),
-                          badge: 'New',
                           title: 'Payment Monitoring System',
                           subtitle:
                               'Scheme Code, Wagelist, FTO, Date, Sanction No এন্ট্রি, FTO Copy আপলোড ও Excel ডাউনলোড।',
                           onTap: () => _openPayment(liveGp),
+                        ),
+                        PortalServiceCard(
+                          icon: Icons.pending_actions_outlined,
+                          accentColor: Colors.red.shade700,
+                          badge: 'New',
+                          title: 'Muster Roll Pending (T+8)',
+                          subtitle:
+                              'Issued vs Filled ম্যাচ করে পেন্ডিং Unskilled E-MR তালিকা ও T+8 অনুযায়ী Overdue দিন দেখুন।',
+                          onTap: () => _openMusterT8(liveGp),
                         ),
                         PortalServiceCard(
                           icon: Icons.fact_check_outlined,

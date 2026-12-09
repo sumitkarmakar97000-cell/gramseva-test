@@ -5,6 +5,7 @@ import '../models/activity_log_model.dart';
 import '../models/demand_batch_model.dart';
 import '../models/job_card_model.dart';
 import '../models/job_card_status_model.dart';
+import '../models/muster_roll_model.dart';
 import '../models/panchayat_model.dart';
 import '../models/payment_monitoring_model.dart';
 import '../models/scheme_entry_model.dart';
@@ -20,6 +21,16 @@ class JobCardStatusRegisterData {
   const JobCardStatusRegisterData({
     required this.meta,
     required this.entries,
+  });
+}
+
+class MusterPendingData {
+  final MusterPendingMeta? meta;
+  final List<MusterRollRow> rows;
+
+  const MusterPendingData({
+    required this.meta,
+    required this.rows,
   });
 }
 
@@ -80,6 +91,11 @@ class FirestoreService {
       _gpDoc(gpId).collection('job_card_status_chunks');
 
   static final Map<String, JobCardStatusRegisterData> _statusMemoryCache = {};
+
+  CollectionReference<Map<String, dynamic>> _musterChunksRef(String gpId) =>
+      _gpDoc(gpId).collection('muster_pending_chunks');
+
+  static final Map<String, MusterPendingData> _musterMemoryCache = {};
 
   String normalizeDocId(String jobCardNumber, [String name = '']) {
     final cleanCard = jobCardNumber.trim().replaceAll('/', '_');
@@ -1371,5 +1387,191 @@ class FirestoreService {
       'Record ID: $recordId',
       actor,
     );
+  }
+
+  // -------------------- Muster Roll Pending & T+8 (Chunked) --------------------
+
+  Future<MusterPendingMeta?> fetchMusterPendingMeta(String gpId) async {
+    final doc = await _musterChunksRef(gpId).doc('meta').get();
+    if (!doc.exists || doc.data() == null) return null;
+    return MusterPendingMeta.fromMap(doc.data()!);
+  }
+
+  Future<MusterPendingData> fetchMusterPendingData(
+    String gpId, {
+    bool forceRefresh = false,
+  }) async {
+    final meta = await fetchMusterPendingMeta(gpId);
+    if (meta == null) {
+      _musterMemoryCache.remove(gpId);
+      return const MusterPendingData(meta: null, rows: []);
+    }
+
+    final cached = _musterMemoryCache[gpId];
+    if (!forceRefresh && cached != null && cached.meta?.version == meta.version) {
+      return cached;
+    }
+
+    if (meta.totalPending == 0) {
+      final emptyResult = MusterPendingData(meta: meta, rows: const []);
+      _musterMemoryCache[gpId] = emptyResult;
+      return emptyResult;
+    }
+
+    final snap = await _musterChunksRef(gpId).get();
+    final chunkDocs = snap.docs
+        .where((d) => d.id.startsWith('chunk_'))
+        .toList()
+      ..sort((a, b) {
+        final ai = (a.data()['index'] as num?)?.toInt() ?? 0;
+        final bi = (b.data()['index'] as num?)?.toInt() ?? 0;
+        return ai.compareTo(bi);
+      });
+
+    final rows = <MusterRollRow>[];
+    for (final doc in chunkDocs) {
+      final data = doc.data();
+      final docVer = (data['version'] as num?)?.toInt();
+      if (docVer != null && docVer != meta.version) continue;
+      final items = data['items'];
+      if (items is List) {
+        for (final raw in items) {
+          if (raw is Map) {
+            rows.add(MusterRollRow.fromCompactMap(Map<String, dynamic>.from(raw)));
+          }
+        }
+      }
+    }
+
+    final result = MusterPendingData(meta: meta, rows: rows);
+    _musterMemoryCache[gpId] = result;
+    return result;
+  }
+
+  Future<MusterPendingMeta> saveMusterPendingData({
+    required String gpId,
+    required List<MusterRollRow> pendingRows,
+    required int totalIssued,
+    required int totalFilled,
+    required int totalZeroAttendance,
+    required String issuedFileName,
+    required String filledFileName,
+    required String zeroFileName,
+    required String panchayatLabel,
+    required String financialYear,
+    required UserModel actor,
+  }) async {
+    final existingMeta = await fetchMusterPendingMeta(gpId);
+    final nextVersion = (existingMeta?.version ?? 0) + 1;
+
+    final existingSnap = await _musterChunksRef(gpId).get();
+    final existingChunkIds = existingSnap.docs
+        .where((d) => d.id.startsWith('chunk_'))
+        .map((d) => d.id)
+        .toSet();
+
+    const int rowsPerChunk = 600;
+    const int chunksPerBatch = 8;
+    final totalPending = pendingRows.length;
+    final totalChunks =
+        totalPending == 0 ? 0 : (totalPending / rowsPerChunk).ceil();
+    final newChunkIds = <String>{};
+
+    for (int chunkStart = 0;
+        chunkStart < totalChunks;
+        chunkStart += chunksPerBatch) {
+      final chunkEnd = (chunkStart + chunksPerBatch < totalChunks)
+          ? chunkStart + chunksPerBatch
+          : totalChunks;
+
+      final batch = _db.batch();
+      for (int c = chunkStart; c < chunkEnd; c++) {
+        final startIdx = c * rowsPerChunk;
+        final endIdx = (startIdx + rowsPerChunk < totalPending)
+            ? startIdx + rowsPerChunk
+            : totalPending;
+
+        final chunkItems = pendingRows
+            .sublist(startIdx, endIdx)
+            .map((e) => e.toCompactMap())
+            .toList();
+
+        final docId = _chunkDocId(c);
+        newChunkIds.add(docId);
+        batch.set(_musterChunksRef(gpId).doc(docId), {
+          'index': c,
+          'version': nextVersion,
+          'count': chunkItems.length,
+          'items': chunkItems,
+        });
+      }
+      await batch.commit();
+    }
+
+    final leftoverIds = existingChunkIds.difference(newChunkIds).toList();
+    const int maxDeletePerBatch = 400;
+    for (int i = 0; i < leftoverIds.length; i += maxDeletePerBatch) {
+      final end = (i + maxDeletePerBatch < leftoverIds.length)
+          ? i + maxDeletePerBatch
+          : leftoverIds.length;
+      final delBatch = _db.batch();
+      for (int j = i; j < end; j++) {
+        delBatch.delete(_musterChunksRef(gpId).doc(leftoverIds[j]));
+      }
+      await delBatch.commit();
+    }
+
+    final newMeta = MusterPendingMeta(
+      version: nextVersion,
+      chunkCount: totalChunks,
+      totalIssued: totalIssued,
+      totalFilled: totalFilled,
+      totalZeroAttendance: totalZeroAttendance,
+      totalPending: totalPending,
+      issuedFileName: issuedFileName,
+      filledFileName: filledFileName,
+      zeroFileName: zeroFileName,
+      panchayatLabel: panchayatLabel,
+      financialYear: financialYear,
+      uploadedBy: '${actor.userName} (${actor.userId})',
+      uploadedAt: DateTime.now(),
+    );
+
+    await _musterChunksRef(gpId).doc('meta').set(newMeta.toMap());
+    _musterMemoryCache[gpId] = MusterPendingData(meta: newMeta, rows: pendingRows);
+
+    await logActivity(
+      gpId,
+      'Muster Roll Pending Synced',
+      'Issued: $totalIssued, Filled: $totalFilled, Zero: $totalZeroAttendance → Pending: $totalPending',
+      actor,
+    );
+
+    return newMeta;
+  }
+
+  Future<void> clearMusterPendingData(
+    String gpId, {
+    UserModel? actor,
+  }) async {
+    const int batchSize = 400;
+    while (true) {
+      final snap = await _musterChunksRef(gpId).limit(batchSize).get();
+      if (snap.docs.isEmpty) break;
+      final batch = _db.batch();
+      for (final doc in snap.docs) {
+        batch.delete(doc.reference);
+      }
+      await batch.commit();
+    }
+    _musterMemoryCache.remove(gpId);
+    if (actor != null) {
+      await logActivity(
+        gpId,
+        'Muster Roll Pending Cleared',
+        'Saved pending muster data cleared',
+        actor,
+      );
+    }
   }
 }
