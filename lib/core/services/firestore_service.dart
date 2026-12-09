@@ -711,6 +711,25 @@ class FirestoreService {
     });
   }
 
+  Future<void> deleteTeamUser({
+    required String gpId,
+    required UserModel targetUser,
+    UserModel? actor,
+  }) async {
+    if (targetUser.isGpAdmin || targetUser.isSuperAdmin) {
+      throw Exception('Admin অ্যাকাউন্ট এখান থেকে ডিলিট করা যাবে না।');
+    }
+    await _db.collection('users').doc(targetUser.uid).delete();
+    if (actor != null) {
+      await logActivity(
+        gpId,
+        'Team User ID Deleted',
+        '${targetUser.userName} (${targetUser.userId}, ${targetUser.roleDisplayLabel}) ডিলিট করা হয়েছে।',
+        actor,
+      );
+    }
+  }
+
   // -------------------- Demand Batches & Selections --------------------
 
   Stream<List<DemandBatchModel>> watchDemandBatches(String gpId) {
@@ -793,6 +812,163 @@ class FirestoreService {
       'Batch $batchId -> ${newStatus.toUpperCase()}',
       actor,
     );
+  }
+
+  Future<void> _resetGpTeamSubmissionCounts(String gpId) async {
+    final usersSnap = await _db
+        .collection('users')
+        .where('panchayatId', isEqualTo: gpId)
+        .get();
+    final teamDocs = usersSnap.docs.where((d) {
+      final role = (d.data()['role'] ?? '').toString().trim().toLowerCase();
+      return UserModel.gpTeamRoles.contains(role);
+    }).toList();
+
+    const int maxOps = 400;
+    for (int i = 0; i < teamDocs.length; i += maxOps) {
+      final end = (i + maxOps < teamDocs.length) ? i + maxOps : teamDocs.length;
+      final batch = _db.batch();
+      for (int j = i; j < end; j++) {
+        batch.update(teamDocs[j].reference, {
+          'isSubmitted': false,
+          'selectedCount': 0,
+        });
+      }
+      await batch.commit();
+    }
+  }
+
+  Future<int> clearBatchSelections({
+    required String gpId,
+    required String batchId,
+    required String batchName,
+    required bool resetTeamCounts,
+    required UserModel actor,
+  }) async {
+    final toDelete = <DocumentReference<Map<String, dynamic>>>[];
+    final snap = await _selectionsRef(gpId)
+        .where('batchId', isEqualTo: batchId)
+        .get();
+    final seenIds = <String>{};
+    for (final doc in snap.docs) {
+      seenIds.add(doc.id);
+      toDelete.add(doc.reference);
+    }
+
+    if (batchId == 'default') {
+      final allSnap = await _selectionsRef(gpId).get();
+      for (final doc in allSnap.docs) {
+        if (!doc.data().containsKey('batchId') && !seenIds.contains(doc.id)) {
+          toDelete.add(doc.reference);
+        }
+      }
+    }
+
+    const int maxOps = 400;
+    for (int i = 0; i < toDelete.length; i += maxOps) {
+      final end = (i + maxOps < toDelete.length) ? i + maxOps : toDelete.length;
+      final batch = _db.batch();
+      for (int j = i; j < end; j++) {
+        batch.delete(toDelete[j]);
+      }
+      await batch.commit();
+    }
+
+    if (resetTeamCounts) {
+      await _resetGpTeamSubmissionCounts(gpId);
+    }
+
+    await logActivity(
+      gpId,
+      'Batch Selections Cleared',
+      '"$batchName" থেকে ${toDelete.length} টি Work Demand ডাটা ডিলিট করা হয়েছে।',
+      actor,
+    );
+    return toDelete.length;
+  }
+
+  Future<({int deletedSelections, int deletedBatches})> clearAllDemandData({
+    required String gpId,
+    required bool alsoDeleteCustomBatches,
+    required UserModel actor,
+  }) async {
+    int deletedSel = 0;
+    const int batchSize = 400;
+    while (true) {
+      final snap = await _selectionsRef(gpId).limit(batchSize).get();
+      if (snap.docs.isEmpty) break;
+      final batch = _db.batch();
+      for (final doc in snap.docs) {
+        batch.delete(doc.reference);
+        deletedSel++;
+      }
+      await batch.commit();
+    }
+
+    int deletedBatches = 0;
+    if (alsoDeleteCustomBatches) {
+      while (true) {
+        final snap = await _batchesRef(gpId).limit(batchSize).get();
+        if (snap.docs.isEmpty) break;
+        final batch = _db.batch();
+        for (final doc in snap.docs) {
+          batch.delete(doc.reference);
+          deletedBatches++;
+        }
+        await batch.commit();
+      }
+      await _gpDoc(gpId).update({
+        'activeBatchId': 'default',
+        'activeBatchName': 'General Demand Batch',
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    }
+
+    await _resetGpTeamSubmissionCounts(gpId);
+
+    await logActivity(
+      gpId,
+      'All Demand Data Cleared',
+      '$deletedSel টি Work Demand ডাটা এবং $deletedBatches টি Batch ডিলিট করা হয়েছে।',
+      actor,
+    );
+    return (
+      deletedSelections: deletedSel,
+      deletedBatches: deletedBatches,
+    );
+  }
+
+  Future<int> deleteDemandBatch({
+    required String gpId,
+    required DemandBatchModel batchModel,
+    required bool isActiveBatch,
+    required UserModel actor,
+  }) async {
+    final deletedSelections = await clearBatchSelections(
+      gpId: gpId,
+      batchId: batchModel.id,
+      batchName: batchModel.name,
+      resetTeamCounts: isActiveBatch,
+      actor: actor,
+    );
+
+    await _batchesRef(gpId).doc(batchModel.id).delete();
+
+    if (isActiveBatch) {
+      await _gpDoc(gpId).update({
+        'activeBatchId': 'default',
+        'activeBatchName': 'General Demand Batch',
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    }
+
+    await logActivity(
+      gpId,
+      'Demand Batch Deleted',
+      'Batch "${batchModel.name}" এবং এর $deletedSelections টি Demand ডিলিট করা হয়েছে।',
+      actor,
+    );
+    return deletedSelections;
   }
 
   Future<List<SelectionModel>> fetchBatchSelections(

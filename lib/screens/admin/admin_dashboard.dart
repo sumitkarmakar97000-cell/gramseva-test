@@ -138,7 +138,10 @@ class _AdminDashboardState extends State<AdminDashboard> {
     await Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => UserManagementScreen(panchayat: liveGp),
+        builder: (_) => UserManagementScreen(
+          panchayat: liveGp,
+          adminUser: widget.adminUser,
+        ),
       ),
     );
     _refreshCounts(liveGp.effectiveBatchId);
@@ -197,7 +200,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
           title: liveGp.name,
           subtitle: 'GP Admin • Code: ${liveGp.code}',
           footerLine:
-              '${widget.adminUser.userName} • ${liveGp.planType.toUpperCase()} ($daysLeft days) • v2.5',
+              '${widget.adminUser.userName} • ${liveGp.planType.toUpperCase()} ($daysLeft days) • v2.6',
           sidebarColor: saffronDark,
           accentColor: saffronPrimary,
           onRefresh: () => _refreshCounts(liveGp.effectiveBatchId),

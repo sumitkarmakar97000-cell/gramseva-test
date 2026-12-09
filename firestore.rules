@@ -80,7 +80,12 @@ service cloud.firestore {
             && request.resource.data.panchayatId == resource.data.panchayatId
             && request.resource.data.isActive == resource.data.isActive);
 
-      allow delete: if isSuperAdmin();
+      allow delete: if isSuperAdmin()
+        || (isActiveUser()
+            && currentUserData().role == 'admin'
+            && isGpSubscriptionActive(currentUserData().panchayatId)
+            && resource.data.panchayatId == currentUserData().panchayatId
+            && resource.data.role in ['user', 'office_staff', 'supervisor', 'member', 'pradhan']);
     }
 
     // Tenant root: Panchayats

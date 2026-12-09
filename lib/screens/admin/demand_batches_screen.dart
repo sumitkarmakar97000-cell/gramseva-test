@@ -163,6 +163,190 @@ class _DemandBatchesScreenState extends State<DemandBatchesScreen> {
     }
   }
 
+  Future<void> _clearActiveBatch(PanchayatModel liveGp) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('"${liveGp.effectiveBatchName}"-এর ডাটা মুছবেন?'),
+        content: const Text(
+          'এই Batch-এ Supervisor/Member-দের জমা দেওয়া সব Work Demand ডাটা ডিলিট হয়ে যাবে।',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('না'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red.shade700,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('হ্যাঁ, মুছুন'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+
+    setState(() => _exporting = true);
+    try {
+      final count = await _firestoreService.clearBatchSelections(
+        gpId: liveGp.id,
+        batchId: liveGp.effectiveBatchId,
+        batchName: liveGp.effectiveBatchName,
+        resetTeamCounts: true,
+        actor: widget.adminUser,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Colors.green.shade700,
+          content: Text(
+              '"${liveGp.effectiveBatchName}" থেকে $count টি Demand ডাটা মুছে ফেলা হয়েছে!'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(backgroundColor: Colors.red, content: Text('Error: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
+  Future<void> _clearAllOldAndCurrentDemandData(PanchayatModel liveGp) async {
+    bool deleteBatchesToo = true;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('সব পুরনো ও বর্তমান Demand ডাটা ডিলিট করবেন?'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'এতে Supervisor ও Member-দের জমা দেওয়া বর্তমান ও পুরনো সব Work Demand ডাটা পুরোপুরি মুছে যাবে (Master Job Card ঠিক থাকবে)।',
+              ),
+              const SizedBox(height: 10),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: deleteBatchesToo,
+                title: const Text(
+                  'তৈরি করা সব Demand Batch-ও ডিলিট করুন',
+                  style: TextStyle(fontSize: 13),
+                ),
+                onChanged: (v) =>
+                    setDialogState(() => deleteBatchesToo = v ?? true),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('বাতিল'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.red.shade700,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('সব ডিলিট করুন'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirm != true) return;
+
+    setState(() => _exporting = true);
+    try {
+      final res = await _firestoreService.clearAllDemandData(
+        gpId: liveGp.id,
+        alsoDeleteCustomBatches: deleteBatchesToo,
+        actor: widget.adminUser,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Colors.green.shade700,
+          content: Text(
+            '${res.deletedSelections} টি Demand ডাটা ও ${res.deletedBatches} টি Batch ডিলিট হয়েছে!',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(backgroundColor: Colors.red, content: Text('Error: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
+  Future<void> _confirmDeleteBatch(
+    PanchayatModel liveGp,
+    DemandBatchModel batch,
+    bool isActive,
+  ) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Batch "${batch.name}" ডিলিট করবেন?'),
+        content: Text(
+          isActive
+              ? 'এটি বর্তমান Active Batch। ডিলিট করলে এই Batch এবং এর ভেতরের সব Work Demand ডাটা মুছে যাবে এবং পোর্টাল "General Demand Batch"-এ ফিরে যাবে।'
+              : 'এই Batch এবং এর ভেতরের সব Work Demand ডাটা স্থায়ীভাবে মুছে যাবে।',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('না'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red.shade700,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('হ্যাঁ, Batch ডিলিট করুন'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+
+    setState(() => _exporting = true);
+    try {
+      final deletedSel = await _firestoreService.deleteDemandBatch(
+        gpId: liveGp.id,
+        batchModel: batch,
+        isActiveBatch: isActive,
+        actor: widget.adminUser,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Colors.green.shade700,
+          content: Text(
+            'Batch "${batch.name}" ও $deletedSel টি Demand ডাটা ডিলিট হয়েছে!',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(backgroundColor: Colors.red, content: Text('Error: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     const saffronPrimary = Color(0xFFE65100);
@@ -177,6 +361,15 @@ class _DemandBatchesScreenState extends State<DemandBatchesScreen> {
             title: Text('Work Demand Batches (${liveGp.code})'),
             backgroundColor: saffronPrimary,
             foregroundColor: Colors.white,
+            actions: [
+              IconButton(
+                tooltip: 'সব পুরনো ও বর্তমান Demand ডাটা ডিলিট করুন',
+                icon: const Icon(Icons.delete_sweep),
+                onPressed: _exporting
+                    ? null
+                    : () => _clearAllOldAndCurrentDemandData(liveGp),
+              ),
+            ],
           ),
           floatingActionButton: FloatingActionButton.extended(
             backgroundColor: saffronPrimary,
@@ -229,6 +422,13 @@ class _DemandBatchesScreenState extends State<DemandBatchesScreen> {
                                 asPdf: false,
                               ),
                       child: const Text('EXCEL'),
+                    ),
+                    IconButton(
+                      tooltip: 'এই Batch-এর জমা দেওয়া ডাটা ডিলিট করুন',
+                      icon: Icon(Icons.delete_outline,
+                          color: Colors.red.shade700),
+                      onPressed:
+                          _exporting ? null : () => _clearActiveBatch(liveGp),
                     ),
                   ],
                 ),
@@ -373,6 +573,23 @@ class _DemandBatchesScreenState extends State<DemandBatchesScreen> {
                                       child: Text(batch.isOpen
                                           ? 'Close Batch'
                                           : 'Re-open'),
+                                    ),
+                                    OutlinedButton.icon(
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: Colors.red.shade700,
+                                        side: BorderSide(
+                                            color: Colors.red.shade300),
+                                      ),
+                                      icon: const Icon(Icons.delete_outline,
+                                          size: 16),
+                                      label: const Text('Delete Batch'),
+                                      onPressed: _exporting
+                                          ? null
+                                          : () => _confirmDeleteBatch(
+                                                liveGp,
+                                                batch,
+                                                isActive,
+                                              ),
                                     ),
                                   ],
                                 ),

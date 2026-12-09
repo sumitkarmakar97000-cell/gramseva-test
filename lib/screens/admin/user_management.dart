@@ -7,7 +7,13 @@ import '../../core/services/firestore_service.dart';
 
 class UserManagementScreen extends StatefulWidget {
   final PanchayatModel panchayat;
-  const UserManagementScreen({super.key, required this.panchayat});
+  final UserModel? adminUser;
+
+  const UserManagementScreen({
+    super.key,
+    required this.panchayat,
+    this.adminUser,
+  });
 
   @override
   State<UserManagementScreen> createState() => _UserManagementScreenState();
@@ -244,6 +250,19 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
               onPressed: saving ? null : () => Navigator.pop(ctx),
               child: const Text('বাতিল'),
             ),
+            TextButton.icon(
+              onPressed: saving
+                  ? null
+                  : () {
+                      Navigator.pop(ctx);
+                      _confirmDeleteUser(user);
+                    },
+              icon: Icon(Icons.delete_outline, color: Colors.red.shade700),
+              label: Text(
+                'ID ডিলিট',
+                style: TextStyle(color: Colors.red.shade700),
+              ),
+            ),
             ElevatedButton(
               onPressed: saving
                   ? null
@@ -271,6 +290,53 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _confirmDeleteUser(UserModel user) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('${user.userName} (${user.userId}) ডিলিট করবেন?'),
+        content: const Text(
+          'এই Login ID ও প্রোফাইল স্থায়ীভাবে ডিলিট হয়ে যাবে। এই ইউজার আর পোর্টালে লগইন করতে পারবে না এবং টিম কোটা খালি হয়ে যাবে।',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('না'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red.shade700,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('হ্যাঁ, ID ডিলিট করুন'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+
+    try {
+      await _firestoreService.deleteTeamUser(
+        gpId: widget.panchayat.id,
+        targetUser: user,
+        actor: widget.adminUser,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Colors.green.shade700,
+          content: Text('${user.userName} (${user.userId}) ডিলিট হয়েছে!'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(backgroundColor: Colors.red, content: Text('Delete Error: $e')),
+      );
+    }
   }
 
   @override
@@ -373,11 +439,25 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                               subtitle: Text(
                                 '${user.assignedSansad.isNotEmpty ? 'Sansad: ${user.assignedSansad} • ' : ''}Job Cards: ${user.selectedCount} টি',
                               ),
-                              trailing: Switch(
-                                value: user.isActive,
-                                activeThumbColor: Colors.green,
-                                onChanged: (_) => _firestoreService
-                                    .toggleUserStatus(user.uid, user.isActive),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Switch(
+                                    value: user.isActive,
+                                    activeThumbColor: Colors.green,
+                                    onChanged: (_) => _firestoreService
+                                        .toggleUserStatus(
+                                            user.uid, user.isActive),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'ID ডিলিট করুন',
+                                    icon: Icon(
+                                      Icons.delete_outline,
+                                      color: Colors.red.shade700,
+                                    ),
+                                    onPressed: () => _confirmDeleteUser(user),
+                                  ),
+                                ],
                               ),
                             ),
                           );

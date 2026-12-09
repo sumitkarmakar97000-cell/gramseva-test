@@ -168,6 +168,13 @@ class AuthService {
 
       await _db.collection('users').doc(newUid).set(newUser.toMap());
       await tempAuth.signOut();
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'email-already-in-use') {
+        throw Exception(
+          'এই Login ID আগে ব্যবহার করা হয়েছিল। ডিলিট করার পর একই ID আবার বানাতে চাইলে নতুন আরেকটি ID দিন (যেমন ${cleanUserId.toUpperCase()}2) অথবা Firebase Auth থেকে পুরনো ইউজার সরান।',
+        );
+      }
+      rethrow;
     } finally {
       if (tempApp != null) {
         await tempApp.delete();
