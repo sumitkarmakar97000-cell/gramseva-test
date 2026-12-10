@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/widgets/legal_disclaimer_widget.dart';
 import '../auth/login_screen.dart';
 
 class HomeScreen extends StatelessWidget {
@@ -271,6 +272,8 @@ class HomeScreen extends StatelessWidget {
                               },
                             ),
                             const SizedBox(height: 22),
+                            const LegalDisclaimerBanner(),
+                            const SizedBox(height: 16),
                             Divider(color: Colors.grey.shade200, height: 1),
                             const SizedBox(height: 14),
                             Row(
