@@ -160,13 +160,13 @@ class _AdminDemandScreenState extends State<AdminDemandScreen> {
     }
   }
 
-  Future<void> _deleteOldMasterData(PanchayatModel liveGp) async {
+  Future<void> _clearActiveBatchDemand(PanchayatModel liveGp) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('পুরনো Master Data ডিলিট করবেন?'),
-        content: Text(
-          'শুধুমাত্র ${liveGp.name}-এর সব Master Job Card মুছে যাবে। এরপর নতুন Excel আপলোড করতে পারবেন।',
+        title: Text('"${liveGp.effectiveBatchName}" Demand মুছবেন?'),
+        content: const Text(
+          'শুধুমাত্র এই Batch-এ Supervisor/Member-দের জমা দেওয়া Work Demand ডাটা ডিলিট হবে।\n\nআপনার Master Job Card লিস্ট সম্পূর্ণ নিরাপদ ও অক্ষত থাকবে।',
         ),
         actions: [
           TextButton(
@@ -179,7 +179,64 @@ class _AdminDemandScreenState extends State<AdminDemandScreen> {
               foregroundColor: Colors.white,
             ),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('ডিলিট করুন'),
+            child: const Text('Demand ডিলিট করুন'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+
+    setState(() => _exporting = true);
+    try {
+      final count = await _firestoreService.clearBatchSelections(
+        gpId: liveGp.id,
+        batchId: liveGp.effectiveBatchId,
+        batchName: liveGp.effectiveBatchName,
+        resetTeamCounts: true,
+        actor: widget.adminUser,
+      );
+      await _refreshCounts(liveGp.effectiveBatchId);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Colors.green.shade700,
+          content: Text(
+            '"${liveGp.effectiveBatchName}" থেকে $count টি Work Demand ডিলিট হয়েছে! Master Job Card অক্ষত আছে।',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(backgroundColor: Colors.red, content: Text('Error: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
+  Future<void> _deleteOldMasterData(PanchayatModel liveGp) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('সতর্কতা: সব Master Job Card মুছবেন?'),
+        content: Text(
+          'এতে ${liveGp.name}-এর আপলোড করা সব Master Job Card (৭,০০০+ মূল লিস্ট) মুছে যাবে!\n\n'
+          '• শুধু Supervisor/Member-দের জমা দেওয়া Demand মুছতে চাইলে "বাতিল" করে "CLEAR BATCH DEMAND" চাপুন।\n'
+          '• কেবল পুরো নতুন Master Excel আপলোড করতে চাইলেই এটি ডিলিট করুন।',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('বাতিল'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red.shade700,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('হ্যাঁ, Master Cards মুছুন'),
           ),
         ],
       ),
@@ -195,7 +252,7 @@ class _AdminDemandScreenState extends State<AdminDemandScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text(
-            'পুরনো সব Master Data ডিলিট হয়েছে! এখন নতুন Excel আপলোড করুন।'),
+            'সব Master Job Card ডিলিট হয়েছে! এখন নতুন Master Excel আপলোড করুন।'),
       ),
     );
   }
@@ -422,7 +479,7 @@ class _AdminDemandScreenState extends State<AdminDemandScreen> {
                               : () => _exportActiveBatch(liveGp, asPdf: true),
                         );
 
-                        final deleteBtn = OutlinedButton.icon(
+                        final clearDemandBtn = OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
                             foregroundColor: Colors.red.shade700,
                             side: BorderSide(color: Colors.red.shade300),
@@ -431,9 +488,11 @@ class _AdminDemandScreenState extends State<AdminDemandScreen> {
                               borderRadius: BorderRadius.circular(12),
                             ),
                           ),
-                          icon: const Icon(Icons.delete_forever),
-                          label: const Text('DELETE OLD MASTER DATA'),
-                          onPressed: () => _deleteOldMasterData(liveGp),
+                          icon: const Icon(Icons.cleaning_services_outlined),
+                          label: const Text('CLEAR BATCH DEMAND'),
+                          onPressed: _exporting
+                              ? null
+                              : () => _clearActiveBatchDemand(liveGp),
                         );
 
                         if (isWide) {
@@ -443,7 +502,7 @@ class _AdminDemandScreenState extends State<AdminDemandScreen> {
                               const SizedBox(width: 10),
                               Expanded(child: form4aBtn),
                               const SizedBox(width: 10),
-                              Expanded(child: deleteBtn),
+                              Expanded(child: clearDemandBtn),
                             ],
                           );
                         }
@@ -458,7 +517,7 @@ class _AdminDemandScreenState extends State<AdminDemandScreen> {
                               ],
                             ),
                             const SizedBox(height: 10),
-                            deleteBtn,
+                            clearDemandBtn,
                           ],
                         );
                       },
@@ -483,7 +542,7 @@ class _AdminDemandScreenState extends State<AdminDemandScreen> {
                           accentColor: saffronPrimary,
                           title: 'Work Demand Batches & History',
                           subtitle:
-                              'নতুন Batch তৈরি, Active Batch পরিবর্তন এবং পুরনো Batch-এর Excel/PDF দেখুন।',
+                              'নতুন Batch তৈরি, Active Batch পরিবর্তন এবং পুরনো Batch-এর Demand ডাটা ডিলিট করুন।',
                           onTap: () => Navigator.push(
                             context,
                             MaterialPageRoute(
@@ -533,6 +592,52 @@ class _AdminDemandScreenState extends State<AdminDemandScreen> {
                           },
                         ),
                       ],
+                    ),
+                    const SizedBox(height: 24),
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: Colors.red.shade50,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.red.shade200),
+                      ),
+                      child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 12,
+                        runSpacing: 10,
+                        children: [
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Master Job Card Reset (সতর্কতা)',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.red.shade900,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'শুধুমাত্র পুরো Master Job Card লিস্ট মুছে নতুন Excel দিতে চাইলে এটি ব্যবহার করুন।',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.red.shade800,
+                                ),
+                              ),
+                            ],
+                          ),
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.red.shade800,
+                              side: BorderSide(color: Colors.red.shade400),
+                            ),
+                            icon: const Icon(Icons.delete_forever, size: 18),
+                            label: const Text('Delete All Master Job Cards'),
+                            onPressed: () => _deleteOldMasterData(liveGp),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
